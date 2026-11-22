@@ -1,0 +1,17 @@
+# Downloaded datasets (large, re-downloadable)
+data/
+
+# Python / environments
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# IDE / OS
+.idea/
+.DS_Store
+
+# Large intermediate files
+*.npz
+*.pt
+*.pth

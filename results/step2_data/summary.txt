@@ -1,0 +1,22 @@
+PathMNIST at 64x64 px
+
+train:  89996 images, array shape (89996, 64, 64, 3), dtype uint8
+  val:  10004 images, array shape (10004, 64, 64, 3), dtype uint8
+ test:   7180 images, array shape (7180, 64, 64, 3), dtype uint8
+
+Raw size per image: 12288 bytes = 24 bits per pixel (bpp)
+A codec at 1 bpp is therefore a 24x compression ratio.
+
+Training images per class:
+  0  ADI     9366  (10.4%)  adipose
+  1  BACK    9509  (10.6%)  background
+  2  DEB    10360  (11.5%)  debris
+  3  LYM    10401  (11.6%)  lymphocytes
+  4  MUC     8006  ( 8.9%)  mucus
+  5  MUS    12182  (13.5%)  smooth muscle
+  6  NORM    7886  ( 8.8%)  normal colon mucosa
+  7  STR     9401  (10.4%)  cancer-associated stroma
+  8  TUM    12885  (14.3%)  colorectal adenocarcinoma epithelium
+
+Per-channel mean (R,G,B): [188.8 135.9 180. ]
+Per-channel std  (R,G,B): [35.8 49.8 35.4]

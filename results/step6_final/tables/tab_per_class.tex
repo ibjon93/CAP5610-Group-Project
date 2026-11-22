@@ -1,0 +1,21 @@
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Class & bpp & COIN++ & JPEG & $\Delta$ & COIN++ & JPEG \\
+\midrule
+ADI & 0.138 & 23.35 & 22.21 & \textbf{+1.14} & 0.828 & 0.811 \\
+BACK & 0.125 & 30.51 & 33.87 & -3.36 & 0.829 & 0.937 \\
+DEB & 0.117 & 20.38 & 19.90 & \textbf{+0.48} & 0.570 & 0.616 \\
+LYM & 0.101 & 17.51 & 16.60$^\dagger$ & \textbf{+0.91} & 0.530 & 0.539$^\dagger$ \\
+MUC & 0.089 & 22.01 & 18.95 & \textbf{+3.06} & 0.676 & 0.469 \\
+MUS & 0.097 & 21.57 & 19.64 & \textbf{+1.93} & 0.641 & 0.556 \\
+NORM & 0.119 & 18.99 & 18.07$^\dagger$ & \textbf{+0.92} & 0.701 & 0.715$^\dagger$ \\
+STR & 0.097 & 21.73 & 20.13 & \textbf{+1.60} & 0.647 & 0.581 \\
+TUM & 0.126 & 20.77 & 19.32 & \textbf{+1.46} & 0.716 & 0.654 \\
+\bottomrule
+\end{tabular}
+\caption{Per-class comparison at 4-bit COIN++ (latent 128). Columns 3--5: PSNR (dB); last two: MS-SSIM. JPEG interpolated to the same rate within each class. $^\dagger$JPEG cannot reach this rate; its lowest-rate (quality 1) result is shown, which uses more bits.}
+\label{tab:per_class}
+\end{table}
