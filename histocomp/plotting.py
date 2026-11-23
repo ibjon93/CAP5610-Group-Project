@@ -19,6 +19,7 @@ METHOD_COLORS = {
     "jpeg_file": ORANGE,      # JPEG, full file
     "coin": AQUA,             # COIN, one network per image (Step 4)
     "coinpp": "#6250d6",      # COIN++ (Step 5), violet  (latent 128 = main model)
+    "coinpp_w256": "#008300", # COIN++ width 256, latent 128
     "coinpp_d256": "#e87ba4", # COIN++ latent 256, pink
     "coinpp_d512": "#eda100", # COIN++ latent 512, yellow
 }

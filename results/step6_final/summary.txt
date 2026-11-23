@@ -1,8 +1,12 @@
 Final comparison on 180 test images
 
-Largest COIN++ gain over JPEG: +2.50 dB at 0.112 bpp (4 bits, latent 128)
-COIN++ (latent 128) stops beating JPEG at about: 0.207 bpp
+Largest gain over JPEG for the reference COIN++ model: +2.50 dB at 0.112 bpp (4 bits, width 128, latent 128)
+COIN++ (width 128, latent 128) stops beating JPEG at about: 0.207 bpp
 Per class at 4 bits: COIN++ better PSNR in 8 of 9 classes
 
+Base width comparison (latent 128, 15000 training steps, 10 fitting steps)
+Width 128: unquantised PSNR 22.28 dB; 4-bit PSNR 21.87 dB, MS-SSIM 0.6819, 0.1121 bpp
+Width 256: unquantised PSNR 22.49 dB; 4-bit PSNR 21.99 dB, MS-SSIM 0.7064, 0.1109 bpp
+
 Outputs: figures/ and tables/ (use \input{tables/...} in LaTeX)
-Total run time: 0.0 min
+Total run time: 0.1 min
