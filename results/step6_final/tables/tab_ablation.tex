@@ -1,17 +1,18 @@
 \begin{table}[t]
 \centering
 \small
-\begin{tabular}{rrrrrrr}
+\begin{tabular}{rrrrrrrr}
 \toprule
-Latent & Train steps & Fit steps & PSNR (float) & bpp (4 bit) & PSNR (4 bit) & MS-SSIM (4 bit) \\
+Width & Latent & Train steps & Fit steps & PSNR (float) & bpp (4 bit) & PSNR (4 bit) & MS-SSIM (4 bit) \\
 \midrule
-128 & 3k & 3 & 21.86 & 0.112 & 21.64 & 0.661 \\
-128 & 15k & 3 & 22.05 & 0.112 & 21.72 & 0.671 \\
-128 & 15k & 10 & 22.28 & 0.112 & 21.87 & 0.682 \\
-256 & 15k & 3 & 22.65 & 0.223 & 22.43 & 0.715 \\
-256 & 15k & 10 & 22.78 & 0.222 & 22.52 & 0.719 \\
-512 & 15k & 3 & 22.90 & 0.443 & 22.74 & 0.746 \\
-512 & 15k & 10 & 22.91 & 0.442 & 22.78 & 0.747 \\
+128 & 128 & 3k & 3 & 21.86 & 0.112 & 21.64 & 0.661 \\
+128 & 128 & 15k & 3 & 22.05 & 0.112 & 21.72 & 0.671 \\
+128 & 128 & 15k & 10 & 22.28 & 0.112 & 21.87 & 0.682 \\
+256 & 128 & 15k & 10 & 22.49 & 0.111 & 21.99 & 0.706 \\
+128 & 256 & 15k & 3 & 22.65 & 0.223 & 22.43 & 0.715 \\
+128 & 256 & 15k & 10 & 22.78 & 0.222 & 22.52 & 0.719 \\
+128 & 512 & 15k & 3 & 22.90 & 0.443 & 22.74 & 0.746 \\
+128 & 512 & 15k & 10 & 22.91 & 0.442 & 22.78 & 0.747 \\
 \bottomrule
 \end{tabular}
 \caption{COIN++ ablation. PSNR (float): latents stored unquantised, i.e. the quality ceiling of each model. Remaining columns at 4-bit quantisation with entropy coding.}

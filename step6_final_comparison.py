@@ -10,7 +10,7 @@ Reads the results of Steps 3-5 (nothing is retrained) and writes to results/step
     fig_training.png         COIN++ validation PSNR during meta-training
   tables/                    LaTeX snippets: \\input{...} them in the report
     tab_main.tex             COIN++ vs JPEG (and COIN) at the same rate
-    tab_ablation.tex         effect of training length, fitting steps, latent size
+    tab_ablation.tex         effect of training length, fitting steps, latent size and width
     tab_per_class.tex        COIN++ vs JPEG per tissue class at ~0.1 bpp
   summary.txt                headline numbers + crossover rate + total run time
 
@@ -37,21 +37,23 @@ from histocomp.plotting import BLUE, INK, METHOD_COLORS, MUTED, apply_style
 
 COINPP_DIR = RESULTS_DIR / "step5_coinpp"
 
-# The three COIN++ models in the main comparison: (label, run folder, eval folder, colour key)
+# Main comparison: (base width, latent size, run folder, eval folder, colour key)
 MAIN_MODELS = [
-    ("COIN++ latent 128", "d128_15k_steps", "d128_15k_steps_10", "coinpp"),
-    ("COIN++ latent 256", "d256_15k_steps", "d256_15k_steps_10", "coinpp_d256"),
-    ("COIN++ latent 512", "d512_15k_steps", "d512_15k_steps_10", "coinpp_d512"),
+    (128, 128, "d128_15k_steps", "d128_15k_steps_10", "coinpp"),
+    (256, 128, "w256_d128_15k_steps", "w256_d128_15k_steps_10", "coinpp_w256"),
+    (128, 256, "d256_15k_steps", "d256_15k_steps_10", "coinpp_d256"),
+    (128, 512, "d512_15k_steps", "d512_15k_steps_10", "coinpp_d512"),
 ]
-# Ablation rows: (latent, training steps, fitting steps, run folder, eval folder or "" = run folder)
+# Ablation rows: (width, latent, training steps, fitting steps, run folder, eval folder)
 ABLATION = [
-    (128, 3000, 3, "d128_3k_steps", ""),
-    (128, 15000, 3, "d128_15k_steps", "d128_15k_steps_3"),
-    (128, 15000, 10, "d128_15k_steps", "d128_15k_steps_10"),
-    (256, 15000, 3, "d256_15k_steps", "d256_15k_steps_3"),
-    (256, 15000, 10, "d256_15k_steps", "d256_15k_steps_10"),
-    (512, 15000, 3, "d512_15k_steps", "d512_15k_steps_3"),
-    (512, 15000, 10, "d512_15k_steps", "d512_15k_steps_10"),
+    (128, 128, 3000, 3, "d128_3k_steps", ""),
+    (128, 128, 15000, 3, "d128_15k_steps", "d128_15k_steps_3"),
+    (128, 128, 15000, 10, "d128_15k_steps", "d128_15k_steps_10"),
+    (256, 128, 15000, 10, "w256_d128_15k_steps", "w256_d128_15k_steps_10"),
+    (128, 256, 15000, 3, "d256_15k_steps", "d256_15k_steps_3"),
+    (128, 256, 15000, 10, "d256_15k_steps", "d256_15k_steps_10"),
+    (128, 512, 15000, 3, "d512_15k_steps", "d512_15k_steps_3"),
+    (128, 512, 15000, 10, "d512_15k_steps", "d512_15k_steps_10"),
 ]
 MAIN_BITS = 4          # bit-width used for the per-class table and the visual figure
 SHOW_CLASSES = ("ADI", "LYM", "NORM", "TUM")
@@ -130,9 +132,10 @@ def plot_rd(jpeg, coin, models, xmax, path, title, ylims=None):
         if coin is not None and coin["bpp"].min() < xmax:
             ax.plot(coin["bpp"], coin[metric], "-s", color=METHOD_COLORS["coin"], lw=2, ms=5,
                     label="COIN (one network per image)")
-        for label, curve, color in models:
+        for (width, latent), (curve, color) in models.items():
             if curve["bpp"].min() >= xmax:
                 continue
+            label = f"COIN++ width {width}, latent {latent}"
             ax.plot(curve["bpp"], curve[metric], "-D", color=color, lw=2, ms=5, label=label)
         ax.set_xlim(0, xmax)
         if ylims:                      # optional zoom: {"psnr": (lo, hi), "ms_ssim": (lo, hi)}
@@ -144,15 +147,15 @@ def plot_rd(jpeg, coin, models, xmax, path, title, ylims=None):
     fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=9,
                bbox_to_anchor=(0.5, -0.02))
     fig.suptitle(title, x=0.02, ha="left", color=INK)
-    fig.tight_layout(rect=(0, 0.1, 1, 1))  # leave room at the bottom for the legend
+    fig.tight_layout(rect=(0, 0.16, 1, 1))  # leave room at the bottom for the legend
     fig.savefig(path, dpi=200)
     plt.close(fig)
 
 
 def plot_training(path):
-    """Validation PSNR during meta-training for the three latent sizes."""
+    """Validation PSNR during meta-training for each base width and latent size."""
     fig, ax = plt.subplots(figsize=(6.5, 4.0))
-    for label, run, _, key in MAIN_MODELS:
+    for width, latent, run, _, key in MAIN_MODELS:
         hist = find_training_history(run)
         if hist is None:
             print(f"  ! no training_history.csv under {run} - not plotted")
@@ -160,7 +163,8 @@ def plot_training(path):
         with open(hist) as f:
             pts = [(int(r["step"]), float(r["val_psnr"])) for r in csv.DictReader(f)
                    if r["val_psnr"] not in ("", "None")]
-        ax.plot(*zip(*pts), "-o", color=METHOD_COLORS[key], lw=2, ms=3, label=label)
+        ax.plot(*zip(*pts), "-o", color=METHOD_COLORS[key], lw=2, ms=3,
+                label=f"COIN++ width {width}, latent {latent}")
     ax.set_xlabel("meta-training step")
     ax.set_ylabel("validation PSNR after 3 fitting steps (dB)")
     ax.set_title("COIN++ meta-training")
@@ -243,14 +247,16 @@ def main():
 
     jpeg = load_jpeg_curve(test_idx)
     coin = load_coin_curve(test_idx)
-    models = []
-    for label, run, sub, key in MAIN_MODELS:
+    models = {}
+    for width, latent, run, sub, key in MAIN_MODELS:
         c = load_coinpp(eval_dir(run, sub))
         if c is not None:
-            models.append((label, c, METHOD_COLORS[key]))
+            models[width, latent] = (c, METHOD_COLORS[key])
     if not models:
         raise SystemExit("No COIN++ results found - check MAIN_MODELS folder names.")
-    main_curve = models[0][1]  # latent 128 = the main COIN++ model
+    main_width, main_latent = next(iter(models))
+    main_curve = models[main_width, main_latent][0]
+    main_label = f"width {main_width}, latent {main_latent}"
 
     # ---- figures
     print("Figures...")
@@ -269,41 +275,42 @@ def main():
     # ---- Table 1: every COIN++ point vs JPEG (and COIN where in range) at the same rate
     print("Tables...")
     rows = []
-    for label, c, _ in models:
+    for (width, latent), (c, _) in models.items():
         for k in range(len(c["bits"])):
             b = c["bpp"][k]
             jp, jm = interp_jpeg(jpeg, b, "psnr"), interp_jpeg(jpeg, b, "ms_ssim")
             in_coin = coin is not None and coin["bpp"][0] <= b <= coin["bpp"][-1]
             cp = f"{np.interp(b, coin['bpp'], coin['psnr']):.2f}" if in_coin else "--"
-            rows.append([label.replace("COIN++ latent ", ""), str(c["bits"][k]), f"{b:.3f}",
+            rows.append([str(width), str(latent), str(c["bits"][k]), f"{b:.3f}",
                          f"{c['psnr'][k]:.2f}", f"{jp:.2f}", fmt_diff(c["psnr"][k] - jp), cp,
                          f"{c['ms_ssim'][k]:.3f}", f"{jm:.3f}"])
     write_table(out / "tables" / "tab_main.tex",
-                ["Latent", "Bits", "bpp", "COIN++", "JPEG", r"$\Delta$", "COIN",
+                ["Width", "Latent", "Bits", "bpp", "COIN++", "JPEG", r"$\Delta$", "COIN",
                  "COIN++", "JPEG"], rows,
                 "COIN++ compared with JPEG (payload only) and COIN at the same rate on the "
-                f"{len(images)} test images. Columns 4--7: PSNR (dB); last two: MS-SSIM. "
+                f"{len(images)} test images. Columns 5--8: PSNR (dB); last two: MS-SSIM. "
+                "Below the JPEG rate range, the lowest measured JPEG setting is shown. "
                 r"$\Delta$ = COIN++ minus JPEG (bold: COIN++ better). "
                 "-- = outside the rate range COIN can reach.",
-                "tab:main", "rrrrrrrrr")
+                "tab:main", "rrrrrrrrrr")
 
     # ---- Table 2: ablation
     rows = []
-    for latent, steps, fit, run, sub in ABLATION:
+    for width, latent, steps, fit, run, sub in ABLATION:
         c = load_coinpp(eval_dir(run, sub))
         if c is None:
             continue
         k = list(c["bits"]).index(MAIN_BITS)
-        rows.append([str(latent), f"{steps // 1000}k", str(fit), f"{c['float_psnr']:.2f}",
+        rows.append([str(width), str(latent), f"{steps // 1000}k", str(fit), f"{c['float_psnr']:.2f}",
                      f"{c['bpp'][k]:.3f}", f"{c['psnr'][k]:.2f}", f"{c['ms_ssim'][k]:.3f}"])
     write_table(out / "tables" / "tab_ablation.tex",
-                ["Latent", "Train steps", "Fit steps", "PSNR (float)",
+                ["Width", "Latent", "Train steps", "Fit steps", "PSNR (float)",
                  f"bpp ({MAIN_BITS} bit)", f"PSNR ({MAIN_BITS} bit)", f"MS-SSIM ({MAIN_BITS} bit)"],
                 rows,
                 "COIN++ ablation. PSNR (float): latents stored unquantised, i.e. the quality "
                 "ceiling of each model. Remaining columns at "
                 f"{MAIN_BITS}-bit quantisation with entropy coding.",
-                "tab:ablation", "rrrrrrr")
+                "tab:ablation", "rrrrrrrr")
 
     # ---- Table 3: per class, main model at MAIN_BITS vs JPEG of the same class
     jpeg_rows = list(csv.DictReader(open(RESULTS_DIR / "step3_jpeg" / "jpeg_per_image.csv")))
@@ -329,7 +336,7 @@ def main():
                      fmt_diff(p_pp - p_j), f"{m_pp:.3f}", f"{m_j:.3f}{dag}"])
     write_table(out / "tables" / "tab_per_class.tex",
                 ["Class", "bpp", "COIN++", "JPEG", r"$\Delta$", "COIN++", "JPEG"], rows,
-                f"Per-class comparison at {MAIN_BITS}-bit COIN++ (latent 128). Columns 3--5: "
+                f"Per-class comparison at {MAIN_BITS}-bit COIN++ ({main_label}). Columns 3--5: "
                 "PSNR (dB); last two: MS-SSIM. JPEG interpolated to the same rate within each "
                 r"class. $^\dagger$JPEG cannot reach this rate; its lowest-rate (quality 1) "
                 "result is shown, which uses more bits.",
@@ -346,12 +353,20 @@ def main():
             x0, x1 = c["bpp"][k - 1], c["bpp"][k]
             cross = f"{x0 + (x1 - x0) * diffs[k - 1] / (diffs[k - 1] - diffs[k]):.3f} bpp"
     lines = [f"Final comparison on {len(images)} test images", "",
-             f"Largest COIN++ gain over JPEG: {diffs[best]:+.2f} dB at {c['bpp'][best]:.3f} bpp "
-             f"({c['bits'][best]} bits, latent 128)",
-             f"COIN++ (latent 128) stops beating JPEG at about: {cross}",
-             f"Per class at {MAIN_BITS} bits: COIN++ better PSNR in {wins} of 9 classes", "",
-             "Outputs: figures/ and tables/ (use \\input{tables/...} in LaTeX)",
-             f"Total run time: {(time.time() - t_start) / 60:.1f} min"]
+             f"Largest gain over JPEG for the reference COIN++ model: {diffs[best]:+.2f} dB at {c['bpp'][best]:.3f} bpp "
+             f"({c['bits'][best]} bits, {main_label})",
+             f"COIN++ ({main_label}) stops beating JPEG at about: {cross}",
+             f"Per class at {MAIN_BITS} bits: COIN++ better PSNR in {wins} of 9 classes"]
+    if (128, 128) in models and (256, 128) in models:
+        lines.extend(["", "Base width comparison (latent 128, 15000 training steps, 10 fitting steps)"])
+        for width in (128, 256):
+            curve = models[width, 128][0]
+            k = list(curve["bits"]).index(MAIN_BITS)
+            lines.append(f"Width {width}: unquantised PSNR {curve['float_psnr']:.2f} dB; "
+                         f"{MAIN_BITS}-bit PSNR {curve['psnr'][k]:.2f} dB, "
+                         f"MS-SSIM {curve['ms_ssim'][k]:.4f}, {curve['bpp'][k]:.4f} bpp")
+    lines.extend(["", "Outputs: figures/ and tables/ (use \\input{tables/...} in LaTeX)",
+                  f"Total run time: {(time.time() - t_start) / 60:.1f} min"])
     text = "\n".join(lines)
     print("\n" + text)
     (out / "summary.txt").write_text(text + "\n")
