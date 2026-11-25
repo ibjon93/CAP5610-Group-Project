@@ -15,7 +15,3 @@ venv/
 *.npz
 *.pt
 *.pth
-step6_tables.synctex.gz
-step6_tables.log
-step6_tables.aux
-step6_tables.pdf
