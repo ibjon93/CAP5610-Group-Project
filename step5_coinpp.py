@@ -70,6 +70,11 @@ def parse_args():
     p.add_argument("--first-order", action="store_true",
                    help="cheaper approximation: don't backprop through the inner gradients")
     p.add_argument("--resume", action="store_true", help="continue from checkpoint.pt")
+    p.add_argument("--clip-grad", type=float, default=0.0,
+                   help="gradient-norm clipping during meta-training (0 = off; try 1.0)")
+    p.add_argument("--use-best", action="store_true",
+                   help="evaluate checkpoint_best.pt (highest validation PSNR) instead of "
+                        "the final checkpoint; results go to <run>_<n>_best/")
     p.add_argument("--run-name", default=None,
                    help="folder under results/step5_coinpp/ (default d<latent>_<k>k_steps)")
     # --- quantisation / evaluation
@@ -104,10 +109,14 @@ def run_training(args, out, device):
         start_step, history, opt_state = ck["step"], ck["history"], ck["opt"]
         print(f"Resuming from step {start_step}")
 
-    def save_checkpoint(step, opt_state_now, hist):
+    def save_checkpoint(step, opt_state_now, hist, is_best=False):
         # Called every --val-every steps so a crash or Ctrl-C loses little work
-        torch.save({"model": model.state_dict(), "opt": opt_state_now, "step": step,
-                    "history": hist, "config": vars(args)}, ckpt_path)
+        state = {"model": model.state_dict(), "opt": opt_state_now, "step": step,
+                 "history": hist, "config": vars(args)}
+        torch.save(state, ckpt_path)
+        if is_best:
+            # Separate copy of the model with the best validation PSNR so far
+            torch.save(state, out / "checkpoint_best.pt")
 
     print("Loading training images...")
     train_imgs, _ = load_split("train", args.size)
@@ -120,7 +129,7 @@ def run_training(args, out, device):
                          args.outer_lr, device, first_order=args.first_order,
                          log_every=args.log_every, val_every=args.val_every,
                          checkpoint_fn=save_checkpoint, start_step=start_step,
-                         history=history, opt_state=opt_state)
+                         history=history, opt_state=opt_state, clip_grad=args.clip_grad)
 
     # Training history -> CSV + figure
     with open(out / "training_history.csv", "w", newline="") as f:
@@ -152,14 +161,15 @@ def run_eval(args, model_dir, device):
 
     Returns that output folder.
     """
-    ckpt_path = model_dir / "checkpoint.pt"
+    # --use-best: the checkpoint with the highest validation PSNR during training
+    ckpt_path = model_dir / ("checkpoint_best.pt" if args.use_best else "checkpoint.pt")
     if not ckpt_path.exists():
         raise FileNotFoundError(f"No trained model at {ckpt_path}; run the train phase first.")
     ck = torch.load(ckpt_path, map_location=device)
     # Name the evaluation folder after the model's training steps and the fitting steps
     fit_steps = args.test_steps or ck["config"]["inner_steps"]
     # e.g. d256_15k_steps/d256_15k_steps_10/  (run name + latent fitting steps)
-    out = model_dir / f"{model_dir.name}_{fit_steps}"
+    out = model_dir / (f"{model_dir.name}_{fit_steps}" + ("_best" if args.use_best else ""))
     out.mkdir(parents=True, exist_ok=True)
     print(f"Evaluation results will be saved in {out}")
     cfg = ck["config"]
@@ -227,7 +237,8 @@ def run_eval(args, model_dir, device):
     # ---- comparison with JPEG and COIN on the same images
     jpeg = load_jpeg_curve(test_idx)
     coin = load_coin_curve(test_idx)
-    lines = [f"COIN++ (latent {d}, width {cfg['width']}, depth {cfg['depth']}, "
+    lines = [f"Checkpoint: {ckpt_path.name} (saved at step {ck['step']})",
+             f"COIN++ (latent {d}, width {cfg['width']}, depth {cfg['depth']}, "
              f"{ck['step']} meta-steps, {inner_steps} fitting steps) "
              f"on {len(images)} test images", "",
              f"Unquantised latents: {d * 32 / pixels:.2f} bpp, PSNR {float_psnr:.2f} dB", "",

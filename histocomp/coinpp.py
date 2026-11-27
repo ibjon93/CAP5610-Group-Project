@@ -139,7 +139,8 @@ def decode(model, latents, size, device, batch=64):
 # ======================================================================= meta-training
 def meta_train(model, train_images, val_images, steps, batch, inner_steps, outer_lr,
                device, first_order=False, log_every=100, val_every=500,
-               checkpoint_fn=None, start_step=0, history=None, opt_state=None, seed=0):
+               checkpoint_fn=None, start_step=0, history=None, opt_state=None, seed=0,
+               clip_grad=0.0):
     """Outer loop (MAML): update the shared network so that `inner_steps` steps fit any image.
 
     Each step:
@@ -147,6 +148,11 @@ def meta_train(model, train_images, val_images, steps, batch, inner_steps, outer
       2. inner loop: fit their latents from zero (keeping the graph)
       3. measure how well the fitted latents reconstruct the images
       4. backpropagate THROUGH the inner loop into the shared weights, and update them
+
+    clip_grad > 0 caps the size of each update (gradient-norm clipping). This guards
+    against the sudden collapses seen in long runs (e.g. latent 128 at step ~9,500).
+    checkpoint_fn(step, opt_state, history, is_best) is called at every validation;
+    is_best is True when validation PSNR is the highest seen so far.
     """
     H, W = train_images.shape[1:3]
     coords = make_coords(H, W, device)
@@ -158,6 +164,8 @@ def meta_train(model, train_images, val_images, steps, batch, inner_steps, outer
     val_target = to_target(val_images, device)
 
     t0, running = time.time(), []
+    # Best validation PSNR so far (also restored from history when resuming)
+    best_val = max([h[2] for h in history if h[2] is not None], default=-float("inf"))
     for step in range(start_step + 1, steps + 1):
         model.train()
         idx = rng.integers(0, len(train_images), batch)        # random training batch
@@ -169,6 +177,9 @@ def meta_train(model, train_images, val_images, steps, batch, inner_steps, outer
 
         opt.zero_grad()
         loss.backward()                                          # goes through the inner steps
+        if clip_grad > 0:
+            # Rescale the whole gradient if its norm exceeds clip_grad (prevents huge jumps)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), clip_grad)
         opt.step()
         with torch.no_grad():
             model.inner_lr.clamp_(min=0.0)                       # step sizes must stay positive
@@ -190,8 +201,12 @@ def meta_train(model, train_images, val_images, steps, batch, inner_steps, outer
                     vmse = per_image_mse(model(coords, vl), val_target)
                 val_psnr = (10 * torch.log10(1.0 / vmse.clamp_min(1e-10))).mean().item()
                 msg += f"  val PSNR {val_psnr:5.2f} dB"
+                is_best = val_psnr > best_val
+                if is_best:
+                    best_val = val_psnr
+                    msg += "  (best so far)"
                 if checkpoint_fn is not None:
-                    checkpoint_fn(step, opt.state_dict(), history)
+                    checkpoint_fn(step, opt.state_dict(), history, is_best)
             print(msg + f"  (ETA {eta / 60:5.1f} min)")
             history.append((step, train_psnr, val_psnr))
     return history
