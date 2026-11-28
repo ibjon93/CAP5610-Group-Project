@@ -1,0 +1,16 @@
+Checkpoint: checkpoint_best.pt (saved at step 14500)
+COIN++ (latent 128, width 512, depth 4, 14500 meta-steps, 10 fitting steps) on 180 test images
+
+Unquantised latents: 1.00 bpp, PSNR 22.36 dB
+
+JPEG = payload only, interpolated to the same bpp on the same images.
+COIN = interpolated between its network sizes (blank = outside COIN's range).
+
+bits    bpp  COIN++ PSNR  JPEG PSNR  COIN PSNR  COIN++ MS-SSIM  JPEG MS-SSIM
+   3  0.077        21.04      19.19                     0.6471        0.6217
+   4  0.110        21.82      19.35                     0.7009        0.6419
+   5  0.142        22.07      20.29                     0.7163        0.6908
+   6  0.174        22.14      21.38                     0.7201        0.7394
+   8  0.236        22.16      22.72                     0.7214        0.8025
+
+Total run time: 217.2 min (phase: all)
