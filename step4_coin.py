@@ -25,13 +25,13 @@ Run from the project root (Step 3 must have been run first):
 import argparse
 import csv
 import time
-from collections import defaultdict
 
 import matplotlib.pyplot as plt
 import numpy as np
 
 from histocomp.coin import coin_bpp, count_params, fit_coin_in_batches, get_device
-from histocomp.data import RESULTS_DIR, SHORT_NAMES, eval_subset, results_dir
+from histocomp.compare import fmt_score, jpeg_at_rate, load_jpeg_curve
+from histocomp.data import SHORT_NAMES, eval_subset, results_dir
 from histocomp.jpeg import jpeg_roundtrip
 from histocomp.metrics import bits_per_pixel, ms_ssim, psnr
 from histocomp.plotting import CATEGORICAL, INK, METHOD_COLORS, MUTED, apply_style
@@ -52,13 +52,17 @@ def parse_args():
     p.add_argument("--configs", nargs="+", default=DEFAULT_CONFIGS)
     p.add_argument("--steps", type=int, default=2000, help="training steps per image")
     p.add_argument("--lr", type=float, default=1e-3, help="Adam learning rate")
-    p.add_argument("--batch", type=int, default=180, help="images trained in parallel")
+    p.add_argument("--batch", type=int, help="images trained in parallel (16 at 224px, 180 otherwise)")
     p.add_argument("--show-configs", nargs=2, default=["2x8", "3x12"],
                    help="two configs to show in the visual comparison")
     p.add_argument("--device", default="auto", choices=["auto", "cpu", "mps", "cuda"],
                    help="where to train; 'auto' tests the Apple GPU and falls back to CPU")
     p.add_argument("--quick", action="store_true", help="tiny smoke test")
     args = p.parse_args()
+    if args.batch is None:
+        args.batch = 16 if args.size >= 224 else 180
+    if args.batch < 1:
+        p.error("--batch must be positive")
     if args.quick:
         # 1 image per class, 2 small configs, short training: checks that everything runs
         args.images_per_class, args.configs, args.steps = 1, ["2x8", "3x12"], 500
@@ -75,26 +79,6 @@ def parse_config(cfg: str):
 def select_images(labels, k):
     """Positions (within the evaluation subset) of the first k images of each class."""
     return np.concatenate([np.flatnonzero(labels == c)[:k] for c in range(len(SHORT_NAMES))])
-
-
-# ----------------------------------------------------------------- JPEG on the same images
-def load_jpeg_curve(test_indices):
-    """Average the Step 3 per-image JPEG results over exactly the images COIN used."""
-    path = RESULTS_DIR / "step3_jpeg" / "jpeg_per_image.csv"
-    if not path.exists():
-        raise FileNotFoundError("Run step3_jpeg_baseline.py first.")
-    wanted = set(int(i) for i in test_indices)
-    by_q = defaultdict(list)
-    with open(path) as f:
-        for row in csv.DictReader(f):
-            if int(row["test_index"]) in wanted:
-                by_q[int(row["quality"])].append(row)
-    curve = {k: [] for k in ("quality", "bpp_payload", "bpp_file", "psnr", "ms_ssim")}
-    for q in sorted(by_q):
-        curve["quality"].append(q)
-        for k in ("bpp_payload", "bpp_file", "psnr", "ms_ssim"):
-            curve[k].append(np.mean([float(r[k]) for r in by_q[q]]))
-    return {k: np.array(v) for k, v in curve.items()}
 
 
 # ----------------------------------------------------------------- figures
@@ -164,7 +148,7 @@ def plot_visual_examples(images, labels, recons, show_cfgs, size, out,
                          fontsize=8)
     for ax in axes.flat:
         ax.axis("off")
-    fig.suptitle("COIN vs JPEG at matched rate (JPEG bpp = payload only)", color=INK, y=1.0)
+    fig.suptitle("COIN vs JPEG at the nearest available JPEG scan rate", color=INK, y=1.0)
     fig.tight_layout()
     fig.savefig(out / "visual_examples.png")
     plt.close(fig)
@@ -175,13 +159,14 @@ def main():
     t_start = time.time()  # measure the total run time
     args = parse_args()
     apply_style()
-    out = results_dir("step4_coin")
+    out = results_dir("step4_coin", args.size)
     device = get_device(args.device)  # auto: GPU if it passes a crash test, else CPU
 
     # Same evaluation subset as Step 3, then the first k images of each class
     all_imgs, all_labels, all_idx = eval_subset(args.size, args.per_class)
     sel = select_images(all_labels, args.images_per_class)
     images, labels, test_idx = all_imgs[sel], all_labels[sel], all_idx[sel]
+    jpeg = load_jpeg_curve(test_idx, args.size)
     print(f"Device: {device}. Compressing {len(images)} images with COIN, "
           f"{args.steps} steps each.\n")
 
@@ -235,18 +220,16 @@ def main():
                          f"{coin['psnr'][i]:.4f}", f"{coin['ms_ssim'][i]:.4f}"])
 
     # ---- summary: each COIN point next to JPEG interpolated at the same rate
-    jpeg = load_jpeg_curve(test_idx)
     lines = [f"COIN on {len(images)} test images ({args.steps} steps, lr {args.lr})", "",
-             "JPEG columns: JPEG (payload only) interpolated to the same bpp, same images", "",
+             "JPEG scan payload on the same images. -- = outside the tested JPEG rate range.", "",
              f"{'config':>7} {'bpp':>6} {'COIN PSNR':>10} {'JPEG PSNR':>10} "
              f"{'COIN MS-SSIM':>13} {'JPEG MS-SSIM':>13}"]
     for i, cfg in enumerate(coin["config"]):
         b = coin["bpp"][i]
-        # np.interp: read the JPEG curve at exactly COIN's bpp (curve is sorted by bpp)
-        jp = np.interp(b, jpeg["bpp_payload"], jpeg["psnr"])
-        jm = np.interp(b, jpeg["bpp_payload"], jpeg["ms_ssim"])
-        lines.append(f"{cfg:>7} {b:>6.2f} {coin['psnr'][i]:>10.2f} {jp:>10.2f} "
-                     f"{coin['ms_ssim'][i]:>13.4f} {jm:>13.4f}")
+        jp = jpeg_at_rate(jpeg, b, "psnr")
+        jm = jpeg_at_rate(jpeg, b, "ms_ssim")
+        lines.append(f"{cfg:>7} {b:>6.3f} {coin['psnr'][i]:>10.2f} {fmt_score(jp):>10} "
+                     f"{coin['ms_ssim'][i]:>13.4f} {fmt_score(jm, 4):>13}")
     text = "\n".join(lines)
     print("\n" + text)
     (out / "summary.txt").write_text(text + "\n")

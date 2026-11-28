@@ -97,9 +97,8 @@ def inner_fit(model, coords, target, steps, create_graph):
         # Sum of per-image losses: each latent's gradient depends only on its own image
         loss = per_image_mse(model(coords, latent), target).sum()
         grad, = torch.autograd.grad(loss, latent, create_graph=create_graph)
-        latent = latent - model.inner_lr * grad          # one SGD step with learned step sizes
-        if not create_graph:
-            latent = latent.detach().requires_grad_(True)  # evaluation: no need to keep history
+        # Keep the gradient to the learned step sizes in first-order training too.
+        latent = latent - model.inner_lr * grad
     return latent
 
 
@@ -155,7 +154,6 @@ def meta_train(model, train_images, val_images, steps, batch, inner_steps, outer
         opt.load_state_dict(opt_state)
     rng = np.random.default_rng(seed + start_step)  # different batches after a resume
     history = history if history is not None else []
-    val_target = to_target(val_images, device)
 
     t0, running = time.time(), []
     for step in range(start_step + 1, steps + 1):
@@ -175,25 +173,30 @@ def meta_train(model, train_images, val_images, steps, batch, inner_steps, outer
 
         running.append((10 * torch.log10(1.0 / mse.detach().clamp_min(1e-10))).mean().item())
 
-        if step % log_every == 0:
+        validate_now = step % val_every == 0 or step == steps
+        if step % log_every == 0 or validate_now:
             done = step - start_step
             eta = (time.time() - t0) / done * (steps - step)
             train_psnr = float(np.mean(running))
             running = []
             msg = f"  step {step:>6}/{steps}  train PSNR {train_psnr:5.2f} dB"
             val_psnr = None
-            if step % val_every == 0 or step == steps:
-                # Validation: images never used for training, same 3-step fit
-                with torch.enable_grad():
-                    vl = inner_fit(model, coords, val_target, inner_steps, create_graph=False)
-                with torch.no_grad():
-                    vmse = per_image_mse(model(coords, vl), val_target)
-                val_psnr = (10 * torch.log10(1.0 / vmse.clamp_min(1e-10))).mean().item()
+            if validate_now:
+                # Score the same validation images, limiting GPU memory by batching.
+                val_scores = []
+                for start in range(0, len(val_images), batch):
+                    val_target = to_target(val_images[start:start + batch], device)
+                    with torch.enable_grad():
+                        vl = inner_fit(model, coords, val_target, inner_steps, create_graph=False)
+                    with torch.no_grad():
+                        vmse = per_image_mse(model(coords, vl), val_target)
+                        val_scores.append(10 * torch.log10(1.0 / vmse.clamp_min(1e-10)))
+                val_psnr = torch.cat(val_scores).mean().item()
                 msg += f"  val PSNR {val_psnr:5.2f} dB"
-                if checkpoint_fn is not None:
-                    checkpoint_fn(step, opt.state_dict(), history)
             print(msg + f"  (ETA {eta / 60:5.1f} min)")
             history.append((step, train_psnr, val_psnr))
+            if validate_now and checkpoint_fn is not None:
+                checkpoint_fn(step, opt.state_dict(), history)
     return history
 
 

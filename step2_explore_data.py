@@ -54,6 +54,20 @@ def parse_args():
 
 
 # ----------------------------------------------------------------- summary
+def channel_stats(images, batch_size=64):
+    """Compute RGB mean and standard deviation with bounded temporary arrays."""
+    channel_sum = np.zeros(3, dtype=np.float64)
+    square_sum = np.zeros(3, dtype=np.float64)
+    count = 0
+    for start in range(0, len(images), batch_size):
+        pixels = images[start:start + batch_size].reshape(-1, 3).astype(np.float64)
+        channel_sum += pixels.sum(axis=0)
+        square_sum += np.einsum("ij,ij->j", pixels, pixels)
+        count += len(pixels)
+    mean = channel_sum / count
+    return mean, np.sqrt(np.maximum(square_sum / count - mean**2, 0.0))
+
+
 def summarize(splits, names, size, out):
     lines = [f"PathMNIST at {size}x{size} px", ""]
     for split, (imgs, labels) in splits.items():
@@ -75,8 +89,7 @@ def summarize(splits, names, size, out):
     lines.append("")
 
     imgs = splits["train"][0]
-    mean = imgs.reshape(-1, 3).mean(0)
-    std = imgs.reshape(-1, 3).std(0)
+    mean, std = channel_stats(imgs)
     lines.append(f"Per-channel mean (R,G,B): {np.round(mean, 1)}")
     lines.append(f"Per-channel std  (R,G,B): {np.round(std, 1)}")
 
@@ -136,7 +149,8 @@ def run_pca(imgs, labels, per_class, seed, n_components=50):
     PCA finds the directions in that space with the most variation.
     """
     idx = balanced_sample(labels, per_class, seed)
-    X = imgs[idx].reshape(len(idx), -1).astype(np.float32) / 255.0
+    X = imgs[idx].reshape(len(idx), -1).astype(np.float32)
+    X /= 255.0
     pca = PCA(n_components=n_components, random_state=seed)
     Z = pca.fit_transform(X)
     return Z, labels[idx], pca
@@ -215,7 +229,7 @@ def plot_components(pca, size, out, n=7):
 # ----------------------------------------------------------------- main
 def main():
     args = parse_args()
-    out = results_dir("step2_data")
+    out = results_dir("step2_data", args.size)
     names = class_names()
 
     print(f"Loading PathMNIST at {args.size}px (downloads into data/ on first run)...")

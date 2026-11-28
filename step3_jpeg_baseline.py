@@ -196,7 +196,7 @@ def main():
     t_start = time.time()  # measure the total run time
     args = parse_args()
     apply_style()
-    out = results_dir("step3_jpeg")
+    out = results_dir("step3_jpeg", args.size)
 
     # Same fixed subset that COIN and COIN++ will be evaluated on later
     images, labels, indices = eval_subset(args.size, args.per_class, args.seed)

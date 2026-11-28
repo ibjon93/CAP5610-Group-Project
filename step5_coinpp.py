@@ -41,7 +41,7 @@ import torch
 
 from histocomp.coin import get_device
 from histocomp.coinpp import LatentQuantizer, ModulatedSiren, decode, fit_latents, meta_train
-from histocomp.compare import load_coin_curve, load_jpeg_curve
+from histocomp.compare import fmt_score, jpeg_at_rate, load_coin_curve, load_jpeg_curve
 from histocomp.data import (SHORT_NAMES, eval_subset, first_k_per_class, load_split,
                             results_dir)
 from histocomp.jpeg import jpeg_roundtrip
@@ -64,7 +64,8 @@ def parse_args():
     p.add_argument("--depth", type=int, default=4, help="base network hidden layers")
     # --- meta-training
     p.add_argument("--steps", type=int, default=3000, help="outer (meta) training steps")
-    p.add_argument("--batch", type=int, default=16, help="images per meta-training step")
+    p.add_argument("--batch", type=int,
+                   help="images per batch for training and evaluation (1 at 224px, 16 otherwise)")
     p.add_argument("--inner-steps", type=int, default=3, help="gradient steps on the latent")
     p.add_argument("--outer-lr", type=float, default=1e-4, help="Adam lr for shared weights")
     p.add_argument("--first-order", action="store_true",
@@ -79,17 +80,27 @@ def parse_args():
     p.add_argument("--show-bits", type=int, nargs=2, default=[4, 6])
     p.add_argument("--test-steps", type=int, default=None,
                    help="latent fitting steps at compression time (default: same as training).\n"
-                        "Results go to a subfolder test_steps_<n>/ so nothing is overwritten.")
+                        "Results go to a subfolder <run name>_<n>/.")
     p.add_argument("--quick", action="store_true", help="tiny smoke test")
     args = p.parse_args()
     args.log_every, args.val_every = 100, 500
     if args.quick:
-        args.steps, args.batch, args.calib, args.images_per_class = 200, 8, 200, 2
+        args.steps, args.calib, args.images_per_class = 200, 200, 2
         args.log_every, args.val_every = 20, 100
+    if args.batch is None:
+        args.batch = 1 if args.size >= 224 else (8 if args.quick else 16)
+    if args.batch < 1:
+        p.error("--batch must be positive")
     return args
 
 
 # ======================================================================= training phase
+def check_checkpoint_size(checkpoint, size):
+    trained_size = checkpoint["config"].get("size", 64)
+    if trained_size != size:
+        raise ValueError(f"Checkpoint was trained at {trained_size}px. Requested size is {size}px.")
+
+
 def run_training(args, out, device):
     ckpt_path = out / "checkpoint.pt"
     model = ModulatedSiren(args.width, args.depth, args.latent_dim).to(device)
@@ -100,6 +111,7 @@ def run_training(args, out, device):
     start_step, history, opt_state = 0, [], None
     if args.resume and ckpt_path.exists():
         ck = torch.load(ckpt_path, map_location=device)
+        check_checkpoint_size(ck, args.size)
         model.load_state_dict(ck["model"])
         start_step, history, opt_state = ck["step"], ck["history"], ck["opt"]
         print(f"Resuming from step {start_step}")
@@ -140,7 +152,7 @@ def plot_training(history, inner_steps, out):
                 label="validation images")
     ax.set_xlabel("meta-training step")
     ax.set_ylabel(f"PSNR after {inner_steps} latent steps (dB)")
-    ax.set_title("COIN++ meta-training: how well do 3 steps fit a new image?")
+    ax.set_title(f"COIN++ meta-training with {inner_steps} latent fitting steps")
     ax.legend(fontsize=9)
     fig.savefig(out / "training_curve.png")
     plt.close(fig)
@@ -156,6 +168,7 @@ def run_eval(args, model_dir, device):
     if not ckpt_path.exists():
         raise FileNotFoundError(f"No trained model at {ckpt_path}; run the train phase first.")
     ck = torch.load(ckpt_path, map_location=device)
+    check_checkpoint_size(ck, args.size)
     # Name the evaluation folder after the model's training steps and the fitting steps
     fit_steps = args.test_steps or ck["config"]["inner_steps"]
     # e.g. d256_15k_steps/d256_15k_steps_10/  (run name + latent fitting steps)
@@ -174,29 +187,31 @@ def run_eval(args, model_dir, device):
     all_imgs, all_labels, all_idx = eval_subset(size, args.per_class)
     sel = first_k_per_class(all_labels, args.images_per_class)
     images, labels, test_idx = all_imgs[sel], all_labels[sel], all_idx[sel]
+    jpeg = load_jpeg_curve(test_idx, size)
+    coin = load_coin_curve(test_idx, size)
     print(f"Evaluating on {len(images)} test images (trained {ck['step']} steps, "
           f"{inner_steps} latent fitting steps)")
 
     # ---- encoder part 1: fit the latent of every test image
-    latents = fit_latents(model, images, inner_steps, device)
+    latents = fit_latents(model, images, inner_steps, device, batch=args.batch)
 
     # ---- calibration latents (validation split) -> statistics for the quantiser
     val_imgs, _ = load_split("val", size)
     rng = np.random.default_rng(0)
     calib_idx = rng.choice(len(val_imgs), min(args.calib, len(val_imgs)), replace=False)
-    calib = fit_latents(model, val_imgs[calib_idx], inner_steps, device)
+    calib = fit_latents(model, val_imgs[calib_idx], inner_steps, device, batch=args.batch)
 
     # Reference point: latents stored as full 32-bit floats (no quantisation)
-    rec_float = decode(model, latents, size, device)
+    rec_float = decode(model, latents, size, device, batch=args.batch)
     float_psnr = psnr(images, rec_float).mean()
-    print(f"Unquantised latents: {d * 32 / pixels:.2f} bpp, PSNR {float_psnr:.2f} dB")
+    print(f"Unquantised latents: {d * 32 / pixels:.3f} bpp, PSNR {float_psnr:.2f} dB")
 
     rows, recons, curve = [], {}, {k: [] for k in
                                    ("bits", "bpp", "bpp_fixed", "psnr", "ms_ssim")}
     for b in args.bits:
         q = LatentQuantizer(calib, b)
         symbols = q.quantize(latents)                       # what goes into the file
-        rec = decode(model, q.dequantize(symbols), size, device)
+        rec = decode(model, q.dequantize(symbols), size, device, batch=args.batch)
         recons[b] = rec
         bpp = q.bits_per_image(symbols) / pixels             # entropy-coded rate, per image
         p, m = psnr(images, rec), ms_ssim(images, rec)
@@ -225,24 +240,22 @@ def run_eval(args, model_dir, device):
                         **{f"bits{b}": r for b, r in recons.items()})
 
     # ---- comparison with JPEG and COIN on the same images
-    jpeg = load_jpeg_curve(test_idx)
-    coin = load_coin_curve(test_idx)
     lines = [f"COIN++ (latent {d}, width {cfg['width']}, depth {cfg['depth']}, "
              f"{ck['step']} meta-steps, {inner_steps} fitting steps) "
              f"on {len(images)} test images", "",
-             f"Unquantised latents: {d * 32 / pixels:.2f} bpp, PSNR {float_psnr:.2f} dB", "",
-             "JPEG = payload only, interpolated to the same bpp on the same images.",
+             f"Unquantised latents: {d * 32 / pixels:.3f} bpp, PSNR {float_psnr:.2f} dB", "",
+             "JPEG scan payload on the same images. -- = outside the tested JPEG rate range.",
              "COIN = interpolated between its network sizes (blank = outside COIN's range).", "",
              f"{'bits':>4} {'bpp':>6} {'COIN++ PSNR':>12} {'JPEG PSNR':>10} {'COIN PSNR':>10} "
              f"{'COIN++ MS-SSIM':>15} {'JPEG MS-SSIM':>13}"]
     for i, b in enumerate(curve["bits"]):
         x = curve["bpp"][i]
-        jp = np.interp(x, jpeg["bpp_payload"], jpeg["psnr"])
-        jm = np.interp(x, jpeg["bpp_payload"], jpeg["ms_ssim"])
+        jp = jpeg_at_rate(jpeg, x, "psnr")
+        jm = jpeg_at_rate(jpeg, x, "ms_ssim")
         cp = "" if coin is None or x < coin["bpp"][0] or x > coin["bpp"][-1] \
             else f"{np.interp(x, coin['bpp'], coin['psnr']):.2f}"
-        lines.append(f"{b:>4} {x:>6.3f} {curve['psnr'][i]:>12.2f} {jp:>10.2f} {cp:>10} "
-                     f"{curve['ms_ssim'][i]:>15.4f} {jm:>13.4f}")
+        lines.append(f"{b:>4} {x:>6.3f} {curve['psnr'][i]:>12.2f} {fmt_score(jp):>10} {cp:>10} "
+                     f"{curve['ms_ssim'][i]:>15.4f} {fmt_score(jm, 4):>13}")
     text = "\n".join(lines)
     print("\n" + text)
     (out / "summary.txt").write_text(text + "\n")
@@ -304,7 +317,7 @@ def plot_visual(images, labels, recons, curve, show_bits, size, out,
             rate = per_img_bpp[(int(test_idx[i]), b)]
             ax = axes[r, 1 + 2 * j]
             ax.imshow(rec, interpolation="nearest")
-            ax.set_title(f"COIN++ {b} bit: {rate:.2f} bpp\n"
+            ax.set_title(f"COIN++ {b} bit: {rate:.3f} bpp\n"
                          f"{psnr(img, rec)[0]:.1f} dB, MS-SSIM {ms_ssim(img, rec)[0]:.3f}",
                          fontsize=8)
             # JPEG quality whose payload is closest to this image's COIN++ rate
@@ -313,12 +326,12 @@ def plot_visual(images, labels, recons, curve, show_bits, size, out,
             jrec, _, n_payload = jpeg_roundtrip(img, q)
             ax = axes[r, 2 + 2 * j]
             ax.imshow(jrec, interpolation="nearest")
-            ax.set_title(f"JPEG q={q}: {8 * n_payload / pixels:.2f} bpp\n"
+            ax.set_title(f"JPEG q={q}: {8 * n_payload / pixels:.3f} bpp\n"
                          f"{psnr(img, jrec)[0]:.1f} dB, MS-SSIM {ms_ssim(img, jrec)[0]:.3f}",
                          fontsize=8)
     for ax in axes.flat:
         ax.axis("off")
-    fig.suptitle("COIN++ vs JPEG at matched rate (per image; JPEG = payload only)",
+    fig.suptitle("COIN++ vs JPEG at the nearest available JPEG scan rate",
                  color=INK, y=1.0)
     fig.tight_layout()
     fig.savefig(out / "visual_examples.png")
@@ -335,7 +348,7 @@ def main():
     tag = args.run_name or f"d{args.latent_dim}_{args.steps / 1000:g}k_steps"
     if args.quick and not args.run_name:
         tag += "_quick"
-    out = results_dir(f"step5_coinpp/{tag}")
+    out = results_dir(f"step5_coinpp/{tag}", args.size)
     print(f"Device: {device}. Results in {out}\n")
 
     if args.phase in ("all", "train"):

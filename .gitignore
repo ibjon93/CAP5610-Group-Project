@@ -15,3 +15,5 @@ venv/
 *.npz
 *.pt
 *.pth
+
+**/results**/**
