@@ -10,12 +10,12 @@ Each bit-width gives one point on the COIN++ rate-distortion curve.
 A different --latent-dim gives a different model and a whole new curve.
 
 Folder layout (matches the naming used in the project):
-    results/step5_coinpp/<run name>/                e.g. d256_15k_steps/
+    results/step5_coinpp/<run name>/                e.g. w128_d256_15k_steps/
         checkpoint.pt                               trained model (git-ignored)
         training_history.csv / training_curve.png
-        <run name>_<n>/                             one evaluation, e.g. d256_15k_steps_10/
+        <run name>_<n>/                             one evaluation, e.g. w128_d256_15k_steps_10/
                                                     (<n> = latent fitting steps at test time)
-The default run name is d<latent>_<k>k_steps (e.g. d128_15k_steps); --run-name overrides it.
+The default run name is w<width>_d<latent>_<k>k_steps (e.g. w128_d128_15k_steps); --run-name overrides it.
 
 Files in each evaluation folder:
     coinpp_per_image.csv        one row per (image, bit-width)
@@ -28,7 +28,7 @@ Run from the project root (Steps 3 and 4 first):
     python step5_coinpp.py --quick --device cpu        # ~2-5 min smoke test
     python step5_coinpp.py --device cpu                # real run (prints an ETA)
     python step5_coinpp.py --device cpu --resume       # continue an interrupted run
-    python step5_coinpp.py --device cpu --phase eval --run-name d256_15k_steps --test-steps 10
+    python step5_coinpp.py --device cpu --phase eval --run-name w128_d256_15k_steps --test-steps 10
                                        # re-evaluate an existing model with 10 fitting steps
 """
 import argparse
@@ -76,7 +76,7 @@ def parse_args():
                    help="evaluate checkpoint_best.pt (highest validation PSNR) instead of "
                         "the final checkpoint; results go to <run>_<n>_best/")
     p.add_argument("--run-name", default=None,
-                   help="folder under results/step5_coinpp/ (default d<latent>_<k>k_steps)")
+                   help="folder under results/step5_coinpp/ (default w<width>_d<latent>_<k>k_steps)")
     # --- quantisation / evaluation
     p.add_argument("--bits", type=int, nargs="+", default=[3, 4, 5, 6, 8])
     p.add_argument("--calib", type=int, default=1000,
@@ -168,7 +168,7 @@ def run_eval(args, model_dir, device):
     ck = torch.load(ckpt_path, map_location=device)
     # Name the evaluation folder after the model's training steps and the fitting steps
     fit_steps = args.test_steps or ck["config"]["inner_steps"]
-    # e.g. d256_15k_steps/d256_15k_steps_10/  (run name + latent fitting steps)
+    # e.g. w128_d256_15k_steps/w128_d256_15k_steps_10/  (run name + latent fitting steps)
     out = model_dir / (f"{model_dir.name}_{fit_steps}" + ("_best" if args.use_best else ""))
     out.mkdir(parents=True, exist_ok=True)
     print(f"Evaluation results will be saved in {out}")
@@ -342,8 +342,8 @@ def main():
     args = parse_args()
     apply_style()
     device = get_device(args.device)
-    # Run folder, e.g. results/step5_coinpp/d128_15k_steps/
-    tag = args.run_name or f"d{args.latent_dim}_{args.steps / 1000:g}k_steps"
+    # Run folder, e.g. results/step5_coinpp/w128_d128_15k_steps/
+    tag = args.run_name or f"w{args.width}_d{args.latent_dim}_{args.steps / 1000:g}k_steps"
     if args.quick and not args.run_name:
         tag += "_quick"
     out = results_dir(f"step5_coinpp/{tag}")

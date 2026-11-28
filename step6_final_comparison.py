@@ -39,21 +39,21 @@ COINPP_DIR = RESULTS_DIR / "step5_coinpp"
 
 # Main comparison: (base width, latent size, run folder, eval folder, colour key)
 MAIN_MODELS = [
-    (128, 128, "d128_15k_steps", "d128_15k_steps_10", "coinpp"),
+    (128, 128, "w128_d128_15k_steps", "w128_d128_15k_steps_10", "coinpp"),
     (256, 128, "w256_d128_15k_steps", "w256_d128_15k_steps_10", "coinpp_w256"),
-    (128, 256, "d256_15k_steps", "d256_15k_steps_10", "coinpp_d256"),
-    (128, 512, "d512_15k_steps", "d512_15k_steps_10", "coinpp_d512"),
+    (128, 256, "w128_d256_15k_steps", "w128_d256_15k_steps_10", "coinpp_d256"),
+    (128, 512, "w128_d512_15k_steps", "w128_d512_15k_steps_10", "coinpp_d512"),
 ]
 # Ablation rows: (width, latent, training steps, fitting steps, run folder, eval folder)
 ABLATION = [
-    (128, 128, 3000, 3, "d128_3k_steps", ""),
-    (128, 128, 15000, 3, "d128_15k_steps", "d128_15k_steps_3"),
-    (128, 128, 15000, 10, "d128_15k_steps", "d128_15k_steps_10"),
+    (128, 128, 3000, 3, "w128_d128_3k_steps", ""),
+    (128, 128, 15000, 3, "w128_d128_15k_steps", "w128_d128_15k_steps_3"),
+    (128, 128, 15000, 10, "w128_d128_15k_steps", "w128_d128_15k_steps_10"),
     (256, 128, 15000, 10, "w256_d128_15k_steps", "w256_d128_15k_steps_10"),
-    (128, 256, 15000, 3, "d256_15k_steps", "d256_15k_steps_3"),
-    (128, 256, 15000, 10, "d256_15k_steps", "d256_15k_steps_10"),
-    (128, 512, 15000, 3, "d512_15k_steps", "d512_15k_steps_3"),
-    (128, 512, 15000, 10, "d512_15k_steps", "d512_15k_steps_10"),
+    (128, 256, 15000, 3, "w128_d256_15k_steps", "w128_d256_15k_steps_3"),
+    (128, 256, 15000, 10, "w128_d256_15k_steps", "w128_d256_15k_steps_10"),
+    (128, 512, 15000, 3, "w128_d512_15k_steps", "w128_d512_15k_steps_3"),
+    (128, 512, 15000, 10, "w128_d512_15k_steps", "w128_d512_15k_steps_10"),
 ]
 MAIN_BITS = 4          # bit-width used for the per-class table and the visual figure
 SHOW_CLASSES = ("ADI", "LYM", "NORM", "TUM")
@@ -78,7 +78,7 @@ def eval_dir(run, sub):
     run_dir = COINPP_DIR / run
     candidates = [run_dir / sub] if sub else [run_dir]
     if sub:
-        fit = sub.rsplit("_", 1)[-1]                       # "d128_15k_steps_10" -> "10"
+        fit = sub.rsplit("_", 1)[-1]                       # "w128_d128_15k_steps_10" -> "10"
         candidates += [run_dir / f"test_15k_steps_{fit}", run_dir / f"test_steps_{fit}"]
     for c in candidates:
         if (c / "coinpp_rd_curve.csv").exists():
