@@ -109,11 +109,19 @@ def load_coinpp(folder, size, test_idx):
     if model is None:
         raise ValueError(f"Missing latent dimension in {folder / 'summary.txt'}. Rerun Step 5 evaluation.")
     curve["latent_dim"] = int(model[1])
+    image_sizes = {int(row.get("image_size", size)) for row in curve["per_image"]}
+    patch_sizes = {int(row.get("patch_size", size)) for row in curve["per_image"]}
+    if image_sizes != {size} or len(patch_sizes) != 1:
+        raise ValueError(f"Inconsistent image or patch sizes in {folder} for the requested {size}px report.")
+    patch_size = patch_sizes.pop()
+    if patch_size < 1 or size % patch_size:
+        raise ValueError(f"Patch size {patch_size} in {folder} must divide {size}px.")
+    curve["patch_size"] = patch_size
     for depth in curve["bits"]:
         selected = [row for row in curve["per_image"] if int(row["bits"]) == depth]
         if not same_image_ids(selected, test_idx):
             raise ValueError(f"Image IDs in {folder} differ from the report subset at {depth} bits.")
-        fixed_rate = curve["latent_dim"] * depth / size**2
+        fixed_rate = curve["latent_dim"] * depth / patch_size**2
         if not np.allclose([float(row["bpp_fixed_length"]) for row in selected], fixed_rate,
                            atol=0, rtol=1e-5):
             raise ValueError(f"COIN++ rates in {folder} do not match {size}px images.")
@@ -274,6 +282,8 @@ def main():
         c = load_coinpp(eval_dir(run_dir, sub), args.size, test_idx)
         if c is not None:
             label = label or f"COIN++ latent {c['latent_dim']}"
+            if c["patch_size"] != args.size:
+                label += f" ({c['patch_size']}px patches)"
             models.append((label, c, METHOD_COLORS[key]))
             training_models.append((label, run_dir, METHOD_COLORS[key]))
     if not models:
@@ -295,17 +305,17 @@ def main():
     # ---- Table 1: every COIN++ point vs JPEG (and COIN where in range) at the same rate
     print("Tables...")
     rows = []
-    for label, c, _ in models:
+    for _, c, _ in models:
         for k in range(len(c["bits"])):
             b = c["bpp"][k]
             jp, jm = jpeg_at_rate(jpeg, b, "psnr"), jpeg_at_rate(jpeg, b, "ms_ssim")
             in_coin = coin is not None and coin["bpp"][0] <= b <= coin["bpp"][-1]
             cp = f"{np.interp(b, coin['bpp'], coin['psnr']):.2f}" if in_coin else "--"
-            rows.append([label.replace("COIN++ latent ", ""), str(c["bits"][k]), f"{b:.3f}",
+            rows.append([str(c["latent_dim"]), str(c["bits"][k]), f"{b:.3f}",
                          f"{c['psnr'][k]:.2f}", fmt_score(jp), fmt_diff(c["psnr"][k] - jp), cp,
                          f"{c['ms_ssim'][k]:.3f}", fmt_score(jm, 3)])
     write_table(out / "tables" / "tab_main.tex",
-                ["Latent", "Bits", "bpp", "COIN++", "JPEG", r"$\Delta$", "COIN",
+                ["Latent per patch", "Bits", "bpp", "COIN++", "JPEG", r"$\Delta$", "COIN",
                  "COIN++", "JPEG"], rows,
                 "COIN++ compared with JPEG (payload only) and COIN at the same rate on the "
                 f"{len(images)} test images. Columns 4--7: PSNR (dB); last two: MS-SSIM. "
@@ -372,6 +382,7 @@ def main():
             cross = f"{x0 + (x1 - x0) * diffs[left] / (diffs[left] - diffs[right]):.3f} bpp"
             break
     lines = [f"Final comparison on {len(images)} {args.size}px test images", "",
+             f"COIN++ patch size: {c['patch_size']}×{c['patch_size']} pixels",
              headline,
              f"JPEG PSNR crossover in the matched range: {cross}",
              f"Per class at {MAIN_BITS} bits: COIN++ better PSNR in {wins} of {compared} comparable classes", "",

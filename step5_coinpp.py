@@ -8,6 +8,9 @@ Two phases (run both by default):
 
 Each bit-width gives one point on the COIN++ rate-distortion curve.
 A different --latent-dim gives a different model and a whole new curve.
+Use --patch-size to train on non-overlapping square patches and fit one latent
+per patch. Evaluation stitches and scores whole images. The bit count includes
+all patches in each image. Without --patch-size, a new run uses whole images.
 
 Folder layout (matches the naming used in the project):
     results/step5_coinpp/<run name>/                e.g. d256_15k_steps/
@@ -40,7 +43,8 @@ import numpy as np
 import torch
 
 from histocomp.coin import get_device
-from histocomp.coinpp import LatentQuantizer, ModulatedSiren, decode, fit_latents, meta_train
+from histocomp.coinpp import (LatentQuantizer, ModulatedSiren, decode, fit_latents, meta_train,
+                             split_patches, stitch_patches)
 from histocomp.compare import fmt_score, jpeg_at_rate, load_coin_curve, load_jpeg_curve
 from histocomp.data import (SHORT_NAMES, eval_subset, first_k_per_class, load_split,
                             results_dir)
@@ -55,17 +59,21 @@ def parse_args():
     p.add_argument("--phase", choices=["all", "train", "eval"], default="all")
     p.add_argument("--device", default="auto", choices=["auto", "cpu", "mps", "cuda"])
     p.add_argument("--size", type=int, default=64)
+    p.add_argument("--patch-size", type=int,
+                   help="square patch width in pixels (must divide --size; defaults to the whole image for new runs)")
     # --- evaluation images (must match Steps 3-4)
     p.add_argument("--per-class", type=int, default=50, help="Step 3 subset size per class")
     p.add_argument("--images-per-class", type=int, default=20, help="as in Step 4")
+    p.add_argument("--tissue-class", type=str.upper, choices=SHORT_NAMES,
+                   help="train and evaluate one PathMNIST tissue class, or select it for evaluation")
     # --- model
-    p.add_argument("--latent-dim", type=int, default=128, help="numbers stored per image")
+    p.add_argument("--latent-dim", type=int, default=128, help="numbers stored per patch or whole image")
     p.add_argument("--width", type=int, default=128, help="base network width")
     p.add_argument("--depth", type=int, default=4, help="base network hidden layers")
     # --- meta-training
     p.add_argument("--steps", type=int, default=3000, help="outer (meta) training steps")
     p.add_argument("--batch", type=int,
-                   help="images per batch for training and evaluation (1 at 224px, 16 otherwise)")
+                   help="patches or whole images per batch (1 at 224px, 16 otherwise)")
     p.add_argument("--inner-steps", type=int, default=3, help="gradient steps on the latent")
     p.add_argument("--outer-lr", type=float, default=1e-4, help="Adam lr for shared weights")
     p.add_argument("--first-order", action="store_true",
@@ -91,6 +99,8 @@ def parse_args():
         args.batch = 1 if args.size >= 224 else (8 if args.quick else 16)
     if args.batch < 1:
         p.error("--batch must be positive")
+    if args.patch_size is not None and (args.patch_size < 1 or args.size % args.patch_size):
+        p.error("--patch-size must be positive and divide --size exactly")
     return args
 
 
@@ -101,20 +111,44 @@ def check_checkpoint_size(checkpoint, size):
         raise ValueError(f"Checkpoint was trained at {trained_size}px. Requested size is {size}px.")
 
 
+def checkpoint_patch_size(checkpoint, size, requested):
+    check_checkpoint_size(checkpoint, size)
+    patch_size = checkpoint["config"].get("patch_size") or size
+    if requested is not None and requested != patch_size:
+        raise ValueError(f"Checkpoint uses {patch_size}px patches. Requested patch size is {requested}px.")
+    return patch_size
+
+
+def load_images(split, size, tissue_class):
+    images, labels = load_split(split, size)
+    if tissue_class is not None:
+        images = images[labels == SHORT_NAMES.index(tissue_class)]
+        if not len(images):
+            raise ValueError(f"No {tissue_class} images in the {split} split at {size}px.")
+    return images
+
+
 def run_training(args, out, device):
     ckpt_path = out / "checkpoint.pt"
     model = ModulatedSiren(args.width, args.depth, args.latent_dim).to(device)
     n_shared = sum(p.numel() for p in model.parameters())
     print(f"Shared network: {n_shared:,} parameters (stored once, never sent per image)")
-    print(f"Per image: {args.latent_dim} latent numbers\n")
 
     start_step, history, opt_state = 0, [], None
+    patch_size = args.patch_size or args.size
     if args.resume and ckpt_path.exists():
         ck = torch.load(ckpt_path, map_location=device)
-        check_checkpoint_size(ck, args.size)
+        patch_size = checkpoint_patch_size(ck, args.size, args.patch_size)
+        trained_class = ck["config"].get("tissue_class")
+        if args.tissue_class is not None and args.tissue_class != trained_class:
+            raise ValueError("The requested training class differs from the checkpoint. Use a new run name.")
+        args.tissue_class = trained_class
         model.load_state_dict(ck["model"])
         start_step, history, opt_state = ck["step"], ck["history"], ck["opt"]
         print(f"Resuming from step {start_step}")
+    args.patch_size = patch_size
+    patches_per_image = (args.size // patch_size)**2
+    print(f"Per image: {patches_per_image} × {patch_size}px patches, {args.latent_dim} latent values each\n")
 
     def save_checkpoint(step, opt_state_now, hist):
         # Called every --val-every steps so a crash or Ctrl-C loses little work
@@ -122,17 +156,19 @@ def run_training(args, out, device):
                     "history": hist, "config": vars(args)}, ckpt_path)
 
     print("Loading training images...")
-    train_imgs, _ = load_split("train", args.size)
-    val_imgs, _ = load_split("val", args.size)
+    train_imgs = load_images("train", args.size, args.tissue_class)
+    val_imgs = load_images("val", args.size, args.tissue_class)
     monitor = val_imgs[:64]  # fixed small validation set, printed during training
+    if args.tissue_class:
+        print(f"Using {len(train_imgs)} training and {len(val_imgs)} validation images of {args.tissue_class}.")
 
-    print(f"Meta-training for {args.steps} steps (batch {args.batch}, "
+    print(f"Meta-training for {args.steps} steps ({args.batch} patches per batch, "
           f"{args.inner_steps} inner steps, {'first' if args.first_order else 'second'}-order)")
     history = meta_train(model, train_imgs, monitor, args.steps, args.batch, args.inner_steps,
                          args.outer_lr, device, first_order=args.first_order,
                          log_every=args.log_every, val_every=args.val_every,
                          checkpoint_fn=save_checkpoint, start_step=start_step,
-                         history=history, opt_state=opt_state)
+                         history=history, opt_state=opt_state, patch_size=patch_size)
 
     # Training history -> CSV + figure
     with open(out / "training_history.csv", "w", newline="") as f:
@@ -168,59 +204,74 @@ def run_eval(args, model_dir, device):
     if not ckpt_path.exists():
         raise FileNotFoundError(f"No trained model at {ckpt_path}; run the train phase first.")
     ck = torch.load(ckpt_path, map_location=device)
-    check_checkpoint_size(ck, args.size)
+    patch_size = checkpoint_patch_size(ck, args.size, args.patch_size)
+    cfg = ck["config"]
+    trained_class = cfg.get("tissue_class")
+    if trained_class is not None and args.tissue_class not in (None, trained_class):
+        raise ValueError(f"This checkpoint was trained for {trained_class}. Choose its tissue class for evaluation.")
+    eval_class = args.tissue_class or trained_class
     # Name the evaluation folder after the model's training steps and the fitting steps
-    fit_steps = args.test_steps or ck["config"]["inner_steps"]
+    inner_steps = args.test_steps or cfg["inner_steps"]
     # e.g. d256_15k_steps/d256_15k_steps_10/  (run name + latent fitting steps)
-    out = model_dir / f"{model_dir.name}_{fit_steps}"
+    suffix = f"_{eval_class.lower()}" if eval_class and trained_class is None else ""
+    out = model_dir / f"{model_dir.name}_{inner_steps}{suffix}"
     out.mkdir(parents=True, exist_ok=True)
     print(f"Evaluation results will be saved in {out}")
-    cfg = ck["config"]
     model = ModulatedSiren(cfg["width"], cfg["depth"], cfg["latent_dim"]).to(device)
     model.load_state_dict(ck["model"])
     d, size = cfg["latent_dim"], args.size
-    # Fitting steps at compression time: the training value unless --test-steps is given
-    inner_steps = args.test_steps or cfg["inner_steps"]
     pixels = size * size
+    patches_per_image = (size // patch_size)**2
+    values_per_image = d * patches_per_image
 
     # ---- the same test images as Step 4
     all_imgs, all_labels, all_idx = eval_subset(size, args.per_class)
     sel = first_k_per_class(all_labels, args.images_per_class)
+    if eval_class is not None:
+        sel = sel[all_labels[sel] == SHORT_NAMES.index(eval_class)]
+        if not len(sel):
+            raise ValueError(f"No {eval_class} images in the selected test subset.")
     images, labels, test_idx = all_imgs[sel], all_labels[sel], all_idx[sel]
     jpeg = load_jpeg_curve(test_idx, size)
     coin = load_coin_curve(test_idx, size)
     print(f"Evaluating on {len(images)} test images (trained {ck['step']} steps, "
           f"{inner_steps} latent fitting steps)")
 
-    # ---- encoder part 1: fit the latent of every test image
-    latents = fit_latents(model, images, inner_steps, device, batch=args.batch)
+    # ---- encoder part 1: fit one latent for each test patch
+    latents = fit_latents(model, split_patches(images, patch_size), inner_steps, device, batch=args.batch)
 
-    # ---- calibration latents (validation split) -> statistics for the quantiser
-    val_imgs, _ = load_split("val", size)
+    # Calibrate each model on the validation data from its training cohort.
+    val_imgs = load_images("val", size, trained_class)
     rng = np.random.default_rng(0)
     calib_idx = rng.choice(len(val_imgs), min(args.calib, len(val_imgs)), replace=False)
-    calib = fit_latents(model, val_imgs[calib_idx], inner_steps, device, batch=args.batch)
+    calib = fit_latents(model, split_patches(val_imgs[calib_idx], patch_size), inner_steps, device,
+                       batch=args.batch)
 
     # Reference point: latents stored as full 32-bit floats (no quantisation)
-    rec_float = decode(model, latents, size, device, batch=args.batch)
+    float_patches = decode(model, latents, patch_size, device, batch=args.batch)
+    rec_float = stitch_patches(float_patches, images.shape)
     float_psnr = psnr(images, rec_float).mean()
-    print(f"Unquantised latents: {d * 32 / pixels:.3f} bpp, PSNR {float_psnr:.2f} dB")
+    float_bpp = values_per_image * 32 / pixels
+    print(f"Unquantised latents: {float_bpp:.3f} bpp, PSNR {float_psnr:.2f} dB")
 
     rows, recons, curve = [], {}, {k: [] for k in
                                    ("bits", "bpp", "bpp_fixed", "psnr", "ms_ssim")}
     for b in args.bits:
         q = LatentQuantizer(calib, b)
         symbols = q.quantize(latents)                       # what goes into the file
-        rec = decode(model, q.dequantize(symbols), size, device, batch=args.batch)
+        rec_patches = decode(model, q.dequantize(symbols), patch_size, device, batch=args.batch)
+        rec = stitch_patches(rec_patches, images.shape)
         recons[b] = rec
-        bpp = q.bits_per_image(symbols) / pixels             # entropy-coded rate, per image
+        patch_bits = q.bits_per_image(symbols)
+        bpp = patch_bits.reshape(len(images), patches_per_image).sum(axis=1) / pixels
+        fixed_bpp = values_per_image * b / pixels
         p, m = psnr(images, rec), ms_ssim(images, rec)
         for i in range(len(images)):
             rows.append([test_idx[i], labels[i], SHORT_NAMES[labels[i]], b,
-                         f"{bpp[i]:.6g}", f"{d * b / pixels:.6g}", f"{p[i]:.6g}", f"{m[i]:.6g}"])
-        for k, v in zip(curve, (b, bpp.mean(), d * b / pixels, p.mean(), m.mean())):
+                         f"{bpp[i]:.6g}", f"{fixed_bpp:.6g}", f"{p[i]:.6g}", f"{m[i]:.6g}", size, patch_size])
+        for k, v in zip(curve, (b, bpp.mean(), fixed_bpp, p.mean(), m.mean())):
             curve[k].append(v)
-        print(f"  {b} bits: {bpp.mean():.3f} bpp (fixed-length {d * b / pixels:.3f}), "
+        print(f"  {b} bits: {bpp.mean():.3f} bpp (fixed-length {fixed_bpp:.3f}), "
               f"PSNR {p.mean():.2f} dB, MS-SSIM {m.mean():.4f}")
     curve = {k: np.array(v) for k, v in curve.items()}
 
@@ -228,7 +279,7 @@ def run_eval(args, model_dir, device):
     with open(out / "coinpp_per_image.csv", "w", newline="") as f:
         wr = csv.writer(f)
         wr.writerow(["test_index", "label", "class", "bits", "bpp", "bpp_fixed_length",
-                     "psnr", "ms_ssim"])
+                     "psnr", "ms_ssim", "image_size", "patch_size"])
         wr.writerows(rows)
     with open(out / "coinpp_rd_curve.csv", "w", newline="") as f:
         wr = csv.writer(f)
@@ -240,10 +291,14 @@ def run_eval(args, model_dir, device):
                         **{f"bits{b}": r for b, r in recons.items()})
 
     # ---- comparison with JPEG and COIN on the same images
+    test_description = f"{len(images)} test images"
+    if eval_class is not None:
+        test_description += f" ({eval_class}, trained on {trained_class or 'all classes'})"
     lines = [f"COIN++ (latent {d}, width {cfg['width']}, depth {cfg['depth']}, "
              f"{ck['step']} meta-steps, {inner_steps} fitting steps) "
-             f"on {len(images)} test images", "",
-             f"Unquantised latents: {d * 32 / pixels:.3f} bpp, PSNR {float_psnr:.2f} dB", "",
+             f"on {test_description}", "",
+             f"Patch layout: {patches_per_image} patches of {patch_size}x{patch_size} per image",
+             f"Unquantised latents: {float_bpp:.3f} bpp, PSNR {float_psnr:.2f} dB", "",
              "JPEG scan payload on the same images. -- = outside the tested JPEG rate range.",
              "COIN = interpolated between its network sizes (blank = outside COIN's range).", "",
              f"{'bits':>4} {'bpp':>6} {'COIN++ PSNR':>12} {'JPEG PSNR':>10} {'COIN PSNR':>10} "
@@ -265,8 +320,8 @@ def run_eval(args, model_dir, device):
                                   ("ms_ssim", "MS-SSIM", "rd_msssim_all.png")]:
         plot_rd_all(curve, jpeg, coin, metric, ylabel, d, out / fname)
     show = [b for b in args.show_bits if b in recons]
-    if len(show) == 2:
-        plot_visual(images, labels, recons, curve, show, size, out)
+    visual_options = {"show_classes": (eval_class,)} if eval_class is not None else {}
+    plot_visual(images, labels, recons, curve, show or args.bits[:1], size, out, **visual_options)
     return out
 
 
@@ -306,7 +361,8 @@ def plot_visual(images, labels, recons, curve, show_bits, size, out,
     test_idx = np.load(out / "recons.npz")["test_index"]
 
     cols = 1 + 2 * len(show_bits)
-    fig, axes = plt.subplots(len(show_classes), cols, figsize=(1.95 * cols, 2.2 * len(show_classes)))
+    fig, axes = plt.subplots(len(show_classes), cols, squeeze=False,
+                             figsize=(1.95 * cols, 2.2 * len(show_classes)))
     for r, cname in enumerate(show_classes):
         i = np.flatnonzero(labels == SHORT_NAMES.index(cname))[0]
         img = images[i]
@@ -346,6 +402,10 @@ def main():
     device = get_device(args.device)
     # Run folder, e.g. results/step5_coinpp/d128_15k_steps/
     tag = args.run_name or f"d{args.latent_dim}_{args.steps / 1000:g}k_steps"
+    if args.patch_size not in (None, args.size) and not args.run_name:
+        tag += f"_p{args.patch_size}"
+    if args.tissue_class and not args.run_name:
+        tag += f"_{args.tissue_class.lower()}"
     if args.quick and not args.run_name:
         tag += "_quick"
     out = results_dir(f"step5_coinpp/{tag}", args.size)

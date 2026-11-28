@@ -1,0 +1,12 @@
+COIN++ (latent 64, width 512, depth 4, 15000 meta-steps, 10 fitting steps) on 180 test images
+
+Unquantised latents: 0.500 bpp, PSNR 21.36 dB
+
+JPEG scan payload on the same images. -- = outside the tested JPEG rate range.
+COIN = interpolated between its network sizes (blank = outside COIN's range).
+
+bits    bpp  COIN++ PSNR  JPEG PSNR  COIN PSNR  COIN++ MS-SSIM  JPEG MS-SSIM
+   4  0.055        21.07         --                     0.6123            --
+   6  0.087        21.25         --                     0.6237            --
+
+Total run time: 22.6 min (phase: all)

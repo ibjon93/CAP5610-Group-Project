@@ -41,7 +41,7 @@ class ModulatedSiren(nn.Module):
     beta (all layers together) = latent_to_mod(latent)      <- the only per-image part
     """
 
-    def __init__(self, width=128, depth=4, latent_dim=128, w0=30.0, inner_lr_init=1e-2):
+    def __init__(self, width=128, depth=4, latent_dim=128, w0=50.0, inner_lr_init=1e-2):
         super().__init__()
         self.width, self.depth, self.w0 = width, depth, w0
 
@@ -82,6 +82,35 @@ class ModulatedSiren(nn.Module):
 def per_image_mse(pred, target):
     """Mean squared error of each image separately -> shape (B,)."""
     return ((pred - target) ** 2).mean(dim=(1, 2))
+
+
+# ======================================================================= patches
+def patch_grid(images, patch_size):
+    """View NHWC images as a grid of non-overlapping square patches."""
+    count, height, width, channels = images.shape
+    if patch_size < 1 or height % patch_size or width % patch_size:
+        raise ValueError(f"Patch size {patch_size} must divide the image dimensions {height}×{width}.")
+    rows, cols = height // patch_size, width // patch_size
+    grid = images.reshape(count, rows, patch_size, cols, patch_size, channels)
+    return grid.transpose(0, 1, 3, 2, 4, 5)
+
+
+def split_patches(images, patch_size):
+    """Pack each image's patches in row-major order."""
+    grid = patch_grid(images, patch_size)
+    return grid.reshape(-1, *grid.shape[3:])
+
+
+def stitch_patches(patches, image_shape):
+    """Restore images from the patch order produced by split_patches."""
+    count, height, width, channels = image_shape
+    _, patch_size, patch_width, patch_channels = patches.shape
+    if (patch_size == 0 or patch_size != patch_width or patch_channels != channels
+            or height % patch_size or width % patch_size):
+        raise ValueError("Patch geometry does not match the output image dimensions.")
+    grid = patches.reshape(count, height // patch_size, width // patch_size,
+                           patch_size, patch_size, channels)
+    return grid.transpose(0, 1, 3, 2, 4, 5).reshape(image_shape)
 
 
 # ======================================================================= fitting latents
@@ -138,17 +167,22 @@ def decode(model, latents, size, device, batch=64):
 # ======================================================================= meta-training
 def meta_train(model, train_images, val_images, steps, batch, inner_steps, outer_lr,
                device, first_order=False, log_every=100, val_every=500,
-               checkpoint_fn=None, start_step=0, history=None, opt_state=None, seed=0):
+               checkpoint_fn=None, start_step=0, history=None, opt_state=None, seed=0,
+               patch_size=None):
     """Outer loop (MAML): update the shared network so that `inner_steps` steps fit any image.
 
     Each step:
-      1. take a random batch of training images
+      1. take a random batch of training patches (one patch per image in whole-image mode)
       2. inner loop: fit their latents from zero (keeping the graph)
       3. measure how well the fitted latents reconstruct the images
       4. backpropagate THROUGH the inner loop into the shared weights, and update them
     """
-    H, W = train_images.shape[1:3]
-    coords = make_coords(H, W, device)
+    train_grid = train_images[:, None, None] if patch_size is None else patch_grid(train_images, patch_size)
+    grid_shape = train_grid.shape[:3]
+    patch_count = math.prod(grid_shape)
+    val_patches = val_images if patch_size is None else split_patches(val_images, patch_size)
+    height, width = train_grid.shape[3:5]
+    coords = make_coords(height, width, device)
     opt = torch.optim.Adam(model.parameters(), lr=outer_lr)
     if opt_state is not None:
         opt.load_state_dict(opt_state)
@@ -158,8 +192,9 @@ def meta_train(model, train_images, val_images, steps, batch, inner_steps, outer
     t0, running = time.time(), []
     for step in range(start_step + 1, steps + 1):
         model.train()
-        idx = rng.integers(0, len(train_images), batch)        # random training batch
-        target = to_target(train_images[idx], device)
+        # Index the grid view to copy only the sampled patches into each batch.
+        idx = np.unravel_index(rng.integers(0, patch_count, batch), grid_shape)
+        target = to_target(train_grid[idx], device)
 
         latent = inner_fit(model, coords, target, inner_steps, create_graph=not first_order)
         mse = per_image_mse(model(coords, latent), target)       # quality AFTER the inner loop
@@ -183,15 +218,17 @@ def meta_train(model, train_images, val_images, steps, batch, inner_steps, outer
             val_psnr = None
             if validate_now:
                 # Score the same validation images, limiting GPU memory by batching.
-                val_scores = []
-                for start in range(0, len(val_images), batch):
-                    val_target = to_target(val_images[start:start + batch], device)
+                patch_errors = []
+                for start in range(0, len(val_patches), batch):
+                    val_target = to_target(val_patches[start:start + batch], device)
                     with torch.enable_grad():
                         vl = inner_fit(model, coords, val_target, inner_steps, create_graph=False)
                     with torch.no_grad():
                         vmse = per_image_mse(model(coords, vl), val_target)
-                        val_scores.append(10 * torch.log10(1.0 / vmse.clamp_min(1e-10)))
-                val_psnr = torch.cat(val_scores).mean().item()
+                        patch_errors.append(vmse)
+                # Equal-size patches contribute equally to each original image's MSE.
+                image_errors = torch.cat(patch_errors).reshape(len(val_images), -1).mean(dim=1)
+                val_psnr = (10 * torch.log10(1.0 / image_errors.clamp_min(1e-10))).mean().item()
                 msg += f"  val PSNR {val_psnr:5.2f} dB"
             print(msg + f"  (ETA {eta / 60:5.1f} min)")
             history.append((step, train_psnr, val_psnr))

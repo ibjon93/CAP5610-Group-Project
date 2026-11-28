@@ -1,0 +1,17 @@
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{rrrrrrrrr}
+\toprule
+Latent & Bits & bpp & COIN++ & JPEG & $\Delta$ & COIN & COIN++ & JPEG \\
+\midrule
+128 & 3 & 0.006 & 16.88 & -- & -- & -- & 0.354 & -- \\
+128 & 4 & 0.009 & 17.06 & -- & -- & -- & 0.355 & -- \\
+128 & 5 & 0.012 & 17.08 & -- & -- & -- & 0.355 & -- \\
+128 & 6 & 0.014 & 17.09 & -- & -- & -- & 0.355 & -- \\
+128 & 8 & 0.020 & 17.09 & -- & -- & -- & 0.355 & -- \\
+\bottomrule
+\end{tabular}
+\caption{COIN++ compared with JPEG scan payload and COIN at the same rate on the 180 test images. Columns 4--7: PSNR (dB); last two: MS-SSIM. COIN++ rates estimate the entropy-coded payload. $\Delta$ = COIN++ minus JPEG (bold: COIN++ better). -- = outside the tested rate range.}
+\label{tab:main}
+\end{table}

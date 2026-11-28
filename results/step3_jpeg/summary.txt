@@ -18,3 +18,5 @@ quality  bpp_file  bpp_payload  PSNR dB  MS-SSIM
      95     5.392        4.715    36.04   0.9910
 
 Average JPEG header: 314 bytes = 0.61 bpp of pure overhead per image
+
+Total run time: 0.1 min

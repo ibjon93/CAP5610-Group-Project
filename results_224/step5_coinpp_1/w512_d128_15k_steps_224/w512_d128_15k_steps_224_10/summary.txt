@@ -1,0 +1,16 @@
+COIN++ (latent 128, width 512, depth 4, 15000 meta-steps, 10 fitting steps) on 180 test images
+
+Unquantised latents: 0.082 bpp, PSNR 4.95 dB
+
+COIN++ rates estimate the entropy-coded latent payload.
+JPEG = scan payload interpolated within the tested range. -- = outside that range.
+COIN = interpolated between its network sizes (blank = outside COIN's range).
+
+bits    bpp  COIN++ PSNR  JPEG PSNR  COIN PSNR  COIN++ MS-SSIM  JPEG MS-SSIM
+   3  0.006         4.95         --                     0.1290            --
+   4  0.009         4.95         --                     0.1300            --
+   5  0.011         4.95         --                     0.1295            --
+   6  0.014         4.95         --                     0.1304            --
+   8  0.019         4.95         --                     0.1299            --
+
+Total run time: 20.5 min (phase: all)

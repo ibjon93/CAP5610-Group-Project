@@ -1,0 +1,13 @@
+COIN on 180 test images (2000 steps, lr 0.001)
+
+JPEG scan payload on the same images. -- = outside the tested JPEG rate range.
+
+ config    bpp  COIN PSNR  JPEG PSNR  COIN MS-SSIM  JPEG MS-SSIM
+    2x6  0.026      18.94         --        0.4269            --
+    2x8  0.039      19.35         --        0.4601            --
+   2x12  0.074      20.25         --        0.5385            --
+   3x12  0.123      21.37      19.97        0.6348        0.6924
+   3x16  0.205      22.41      23.04        0.7122        0.8125
+   4x16  0.292      23.53      24.44        0.7747        0.8602
+
+Total run time: 14.0 min

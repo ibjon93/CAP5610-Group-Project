@@ -1,0 +1,9 @@
+Final comparison on 180 224px test images
+
+Main COIN++ evaluation: C:\Users\Admin\Development\COIN++\CAP5610-Group-Project\results_224\step5_coinpp\w512_d128_224_lr3e-5\w512_d128_224_lr3e-5_10
+COIN++ and JPEG have no matched points in the tested rate range.
+JPEG PSNR crossover in the matched range: none observed
+Per class at 4 bits: COIN++ better PSNR in 0 of 0 comparable classes
+
+Outputs: figures/ and tables/ (use \input{tables/...} in LaTeX)
+Total run time: 0.3 min
