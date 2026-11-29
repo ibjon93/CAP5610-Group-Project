@@ -8,10 +8,10 @@ from histocomp.data import RESULTS_DIR
 
 
 def load_jpeg_curve(test_indices):
-    """Step 3 JPEG results averaged over exactly `test_indices` (one point per quality)."""
-    path = RESULTS_DIR / "step3_jpeg" / "jpeg_per_image.csv"
+    """Step 2 JPEG results averaged over exactly `test_indices` (one point per quality)."""
+    path = RESULTS_DIR / "step2_jpeg" / "jpeg_per_image.csv"
     if not path.exists():
-        raise FileNotFoundError("Run step3_jpeg_baseline.py first.")
+        raise FileNotFoundError("Run step2_jpeg_baseline.py first.")
     wanted = set(int(i) for i in test_indices)
     by_q = defaultdict(list)
     with open(path) as f:
@@ -26,11 +26,11 @@ def load_jpeg_curve(test_indices):
 
 
 def load_coin_curve(test_indices):
-    """Step 4 COIN results averaged over `test_indices` (one point per network size).
+    """Step 3 COIN results averaged over `test_indices` (one point per network size).
 
-    Returns None if Step 4 has not been run or used different images.
+    Returns None if Step 3 has not been run or used different images.
     """
-    path = RESULTS_DIR / "step4_coin" / "coin_per_image.csv"
+    path = RESULTS_DIR / "step3_coin" / "coin_per_image.csv"
     if not path.exists():
         return None
     wanted = set(int(i) for i in test_indices)

@@ -15,3 +15,10 @@ venv/
 *.npz
 *.pt
 *.pth
+
+# Saved reconstructions and checkpoints included with the project
+!/results/step3_coin/recons_2x6.npz
+!/results/step4_coinpp/w128_d128_15k_steps/checkpoint.pt
+!/results/step4_coinpp/w128_d128_15k_steps/w128_d128_15k_steps_10/recons.npz
+!/results/step4_coinpp/w128_d256_15k_steps/checkpoint.pt
+!/results/step4_coinpp/w128_d512_15k_steps/checkpoint.pt

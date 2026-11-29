@@ -3,7 +3,7 @@
 Paper: "COIN++: Neural Compression Across Modalities" (arXiv 2201.12904)
 Official code: https://github.com/EmilienDupont/coinpp
 
-How it differs from COIN (Step 4):
+How it differs from COIN (Step 3):
   COIN    : every image gets its own network; all its weights are the file.
   COIN++  : one base network is shared by all images (the decoder already has
             it). Each image is stored as a short LATENT vector, which is mapped
@@ -59,7 +59,7 @@ class ModulatedSiren(nn.Module):
         self.inner_lr = nn.Parameter(torch.full((latent_dim,), inner_lr_init))
 
     def _siren_init(self):
-        """Same SIREN initialisation as Step 4, needed for sine networks to train."""
+        """Same SIREN initialisation as Step 3, needed for sine networks to train."""
         with torch.no_grad():
             for i, layer in enumerate(self.layers):
                 d_in = layer.in_features

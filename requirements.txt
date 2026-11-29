@@ -8,9 +8,9 @@ tqdm>=4.66
 # Dataset (v3+ is needed for the 64/128/224 px versions)
 medmnist>=3.0
 
-# Deep learning (used from Step 3 on; Apple Silicon uses the "mps" device)
+# Deep learning (used from Step 2 on; Apple Silicon uses the "mps" device)
 torch>=2.2
 torchvision>=0.17
 
-# Metrics (Step 3)
+# Metrics (Step 2)
 pytorch-msssim>=1.0

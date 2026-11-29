@@ -1,4 +1,4 @@
-"""Step 4 - COIN: compress each image by overfitting a tiny SIREN network to it.
+"""Step 3 - COIN: compress each image by overfitting a tiny SIREN network to it.
 
 For several network sizes ("configs") we:
   1. compute the rate in advance: #params x 16 bits / #pixels
@@ -7,7 +7,7 @@ For several network sizes ("configs") we:
 Each network size gives ONE point on the COIN rate-distortion curve.
 Bigger network -> more bits -> better reconstruction.
 
-Outputs (in results/step4_coin/):
+Outputs (in results/step3_coin/):
     coin_per_image.csv        one row per (image, config)
     coin_rd_curve.csv         mean over images per config
     summary.txt               COIN table next to JPEG on the same images
@@ -17,10 +17,10 @@ Outputs (in results/step4_coin/):
     visual_examples.png       COIN vs JPEG at (nearly) the same bpp
     recons_<config>.npz       reconstructions, reused in the final comparison (git-ignored)
 
-Run from the project root (Step 3 must have been run first):
-    python step4_coin.py --quick          # ~1-2 min smoke test: 9 images, 2 configs
-    python step4_coin.py                  # default: 20 images per class (180 images)
-    python step4_coin.py --images-per-class 50   # all 450 evaluation images (slow)
+Run from the project root (Step 2 must have been run first):
+    python step3_coin.py --quick          # ~1-2 min smoke test: 9 images, 2 configs
+    python step3_coin.py                  # default: 20 images per class (180 images)
+    python step3_coin.py --images-per-class 50   # all 450 evaluation images (slow)
 """
 import argparse
 import csv
@@ -46,7 +46,7 @@ def parse_args():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--size", type=int, default=64)
     p.add_argument("--per-class", type=int, default=50,
-                   help="size of the Step 3 evaluation subset (must match Step 3)")
+                   help="size of the Step 2 evaluation subset (must match Step 2)")
     p.add_argument("--images-per-class", type=int, default=20,
                    help="how many of those images per class to compress with COIN")
     p.add_argument("--configs", nargs="+", default=DEFAULT_CONFIGS)
@@ -79,10 +79,10 @@ def select_images(labels, k):
 
 # ----------------------------------------------------------------- JPEG on the same images
 def load_jpeg_curve(test_indices):
-    """Average the Step 3 per-image JPEG results over exactly the images COIN used."""
-    path = RESULTS_DIR / "step3_jpeg" / "jpeg_per_image.csv"
+    """Average the Step 2 per-image JPEG results over exactly the images COIN used."""
+    path = RESULTS_DIR / "step2_jpeg" / "jpeg_per_image.csv"
     if not path.exists():
-        raise FileNotFoundError("Run step3_jpeg_baseline.py first.")
+        raise FileNotFoundError("Run step2_jpeg_baseline.py first.")
     wanted = set(int(i) for i in test_indices)
     by_q = defaultdict(list)
     with open(path) as f:
@@ -175,10 +175,10 @@ def main():
     t_start = time.time()  # measure the total run time
     args = parse_args()
     apply_style()
-    out = results_dir("step4_coin")
+    out = results_dir("step3_coin")
     device = get_device(args.device)  # auto: GPU if it passes a crash test, else CPU
 
-    # Same evaluation subset as Step 3, then the first k images of each class
+    # Same evaluation subset as Step 2, then the first k images of each class
     all_imgs, all_labels, all_idx = eval_subset(args.size, args.per_class)
     sel = select_images(all_labels, args.images_per_class)
     images, labels, test_idx = all_imgs[sel], all_labels[sel], all_idx[sel]

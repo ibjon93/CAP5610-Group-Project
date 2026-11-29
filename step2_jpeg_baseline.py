@@ -1,11 +1,11 @@
-"""Step 3 - JPEG baseline: the rate-distortion curve our neural codecs must beat.
+"""Step 2 - JPEG baseline: the rate-distortion curve our neural codecs must beat.
 
 For each JPEG quality setting we compress every image in the evaluation subset,
 decode it, and record:
     rate        bits per pixel (full file, and payload only - see histocomp/jpeg.py)
     distortion  PSNR (dB) and MS-SSIM
 
-Outputs (in results/step3_jpeg/):
+Outputs (in results/step2_jpeg/):
     jpeg_per_image.csv       one row per (image, quality)    <- raw numbers
     jpeg_rd_curve.csv        mean over images per quality    <- the RD curve
     summary.txt              the curve as a table + header overhead
@@ -15,7 +15,7 @@ Outputs (in results/step3_jpeg/):
     visual_examples.png      what the images look like at different qualities
 
 Run from the project root:
-    python step3_jpeg_baseline.py
+    python step2_jpeg_baseline.py
 """
 import argparse
 import csv
@@ -37,7 +37,7 @@ DEFAULT_QUALITIES = [1, 3, 5, 8, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 95]
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--size", type=int, default=64, help="image resolution (match Step 2)")
+    p.add_argument("--size", type=int, default=64, help="image resolution (match Step 1)")
     p.add_argument("--per-class", type=int, default=50,
                    help="test images per class in the evaluation subset (9 classes)")
     p.add_argument("--qualities", type=int, nargs="+", default=DEFAULT_QUALITIES)
@@ -196,7 +196,7 @@ def main():
     t_start = time.time()  # measure the total run time
     args = parse_args()
     apply_style()
-    out = results_dir("step3_jpeg")
+    out = results_dir("step2_jpeg")
 
     # Same fixed subset that COIN and COIN++ will be evaluated on later
     images, labels, indices = eval_subset(args.size, args.per_class, args.seed)

@@ -13,16 +13,16 @@ export PYTHONUNBUFFERED=1            # write log lines immediately (otherwise Py
 START=$(date +%s)
 
 run() {
-    # $1 = log name, the rest = arguments for step5_coinpp.py
+    # $1 = log name, the rest = arguments for step4_coinpp.py
     local name=$1; shift
     echo "=== $(date '+%H:%M') starting $name"
-    python step5_coinpp.py --device cpu "$@" > "logs/$name.log" 2>&1
+    python step4_coinpp.py --device cpu "$@" > "logs/$name.log" 2>&1
     echo "=== $(date '+%H:%M') finished $name (exit code $?)"
 }
 
 # 0) Keep a copy of tonight's 3,000-step d128 results for comparison
-if [ -d results/step5_coinpp/d128 ] && [ ! -d results/step5_coinpp/d128_3000steps ]; then
-    cp -r results/step5_coinpp/d128 results/step5_coinpp/d128_3000steps
+if [ -d results/step4_coinpp/d128 ] && [ ! -d results/step4_coinpp/d128_3000steps ]; then
+    cp -r results/step4_coinpp/d128 results/step4_coinpp/d128_3000steps
 fi
 
 # 1) Longer training: continue d128 from step 3,000 to 15,000

@@ -1,6 +1,6 @@
-"""Step 2 - Explore PathMNIST: what the data looks like before we compress it.
+"""Step 1 - Explore PathMNIST: what the data looks like before we compress it.
 
-Produces (in results/step2_data/):
+Produces (in results/step1_data/):
   summary.txt                 split sizes, class counts, raw size per image
   examples_per_class.png      a grid of sample images, one row per class
   class_counts.png            how many training images per class
@@ -10,8 +10,8 @@ Produces (in results/step2_data/):
   pca_components.png          the mean image + first principal components as images
 
 Run from the project root:
-    python step2_explore_data.py              # 64x64 (default)
-    python step2_explore_data.py --size 28    # quick test with the small version
+    python step1_explore_data.py              # 64x64 (default)
+    python step1_explore_data.py --size 28    # quick test with the small version
 """
 import argparse
 
@@ -215,7 +215,7 @@ def plot_components(pca, size, out, n=7):
 # ----------------------------------------------------------------- main
 def main():
     args = parse_args()
-    out = results_dir("step2_data")
+    out = results_dir("step1_data")
     names = class_names()
 
     print(f"Loading PathMNIST at {args.size}px (downloads into data/ on first run)...")

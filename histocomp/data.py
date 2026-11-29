@@ -77,12 +77,12 @@ def eval_subset(size: int = 64, per_class: int = 50, seed: int = 0):
 
 def first_k_per_class(labels: np.ndarray, k: int) -> np.ndarray:
     """Positions of the first k images of each class (used to take the same
-    180-image subset of the evaluation set in Steps 4, 5 and 6)."""
+    180-image subset of the evaluation set in Steps 3, 4 and 5)."""
     return np.concatenate([np.flatnonzero(labels == c)[:k] for c in range(len(SHORT_NAMES))])
 
 
 def results_dir(step: str) -> Path:
-    """Folder for one step's outputs, e.g. results/step2_data/."""
+    """Folder for one step's outputs, e.g. results/step1_data/."""
     out = RESULTS_DIR / step
     out.mkdir(parents=True, exist_ok=True)
     return out

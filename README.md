@@ -15,11 +15,11 @@ pip install -r requirements.txt
 
 | Step | Script | Output |
 |------|--------|--------|
-| 2. Explore the data | `python step2_explore_data.py` | `results/step2_data/` |
-| 3. Metrics + JPEG baseline | `python step3_jpeg_baseline.py` | `results/step3_jpeg/` |
-| 4. COIN (one network per image) | `python step4_coin.py` | `results/step4_coin/` |
-| 5. COIN++ | `python step5_coinpp.py --device cpu` | `results/step5_coinpp/w128_d128_3k_steps/` |
-| 6. Final comparison (figures + LaTeX tables) | `python step6_final_comparison.py` | `results/step6_final/` |
+| 1. Explore the data | `python step1_explore_data.py` | `results/step1_data/` |
+| 2. Metrics + JPEG baseline | `python step2_jpeg_baseline.py` | `results/step2_jpeg/` |
+| 3. COIN (one network per image) | `python step3_coin.py` | `results/step3_coin/` |
+| 4. COIN++ | `python step4_coinpp.py --device cpu` | `results/step4_coinpp/w128_d128_3k_steps/` |
+| 5. Final comparison (figures + LaTeX tables) | `python step5_final_comparison.py` | `results/step5_final/` |
 
 All scripts are run from the project root. The dataset downloads into `data/`
 (git-ignored) on first use.

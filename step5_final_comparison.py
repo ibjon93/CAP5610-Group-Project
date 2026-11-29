@@ -1,6 +1,6 @@
-"""Step 6 - Final comparison: every method on the same images, figures + LaTeX tables.
+"""Step 5 - Final comparison: every method on the same images, figures + LaTeX tables.
 
-Reads the results of Steps 3-5 (nothing is retrained) and writes to results/step6_final/:
+Reads the results of Steps 2-4 (nothing is retrained) and writes to results/step5_final/:
 
   figures/
     fig_rd_low_rate.png      PSNR and MS-SSIM vs bpp, 0-1.2 bpp (main result)
@@ -15,7 +15,7 @@ Reads the results of Steps 3-5 (nothing is retrained) and writes to results/step
   summary.txt                headline numbers + crossover rate + total run time
 
 Run from the project root:
-    python step6_final_comparison.py
+    python step5_final_comparison.py
 
 Edit MAIN_MODELS / ABLATION below if your folder names differ.
 """
@@ -35,7 +35,7 @@ from histocomp.jpeg import jpeg_roundtrip
 from histocomp.metrics import bits_per_pixel, ms_ssim, psnr
 from histocomp.plotting import BLUE, INK, METHOD_COLORS, MUTED, apply_style
 
-COINPP_DIR = RESULTS_DIR / "step5_coinpp"
+COINPP_DIR = RESULTS_DIR / "step4_coinpp"
 
 # Main comparison: (base width, latent size, run folder, eval folder, colour key)
 MAIN_MODELS = [
@@ -177,7 +177,7 @@ def plot_visual(images, labels, test_idx, main, size, path):
     """Rows = tissue classes; columns = original, JPEG, COIN, COIN++ (each with its own rate)."""
     rec_pp = np.load(main["folder"] / "recons.npz")
     pp_idx = list(rec_pp["test_index"])
-    coin_file = RESULTS_DIR / "step4_coin" / f"recons_{COIN_SHOWN}.npz"
+    coin_file = RESULTS_DIR / "step3_coin" / f"recons_{COIN_SHOWN}.npz"
     rec_coin = np.load(coin_file) if coin_file.exists() else None
     pp_rate = {(int(r["test_index"]), int(r["bits"])): float(r["bpp"]) for r in main["per_image"]}
 
@@ -236,11 +236,11 @@ def main():
     t_start = time.time()
     args = parse_args()
     apply_style()
-    out = results_dir("step6_final")
+    out = results_dir("step5_final")
     (out / "figures").mkdir(exist_ok=True)
     (out / "tables").mkdir(exist_ok=True)
 
-    # Same 180 test images as Steps 4 and 5
+    # Same 180 test images as Steps 3 and 4
     all_imgs, all_labels, all_idx = eval_subset(args.size, args.per_class)
     sel = first_k_per_class(all_labels, args.images_per_class)
     images, labels, test_idx = all_imgs[sel], all_labels[sel], all_idx[sel]
@@ -313,7 +313,7 @@ def main():
                 "tab:ablation", "rrrrrrrr")
 
     # ---- Table 3: per class, main model at MAIN_BITS vs JPEG of the same class
-    jpeg_rows = list(csv.DictReader(open(RESULTS_DIR / "step3_jpeg" / "jpeg_per_image.csv")))
+    jpeg_rows = list(csv.DictReader(open(RESULTS_DIR / "step2_jpeg" / "jpeg_per_image.csv")))
     rows, wins = [], 0
     for c_id, cname in enumerate(SHORT_NAMES):
         pp = [r for r in main_curve["per_image"]

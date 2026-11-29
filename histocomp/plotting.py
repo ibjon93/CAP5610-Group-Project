@@ -17,8 +17,8 @@ CATEGORICAL = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100",
 METHOD_COLORS = {
     "jpeg_payload": BLUE,     # JPEG, header shared (our main baseline)
     "jpeg_file": ORANGE,      # JPEG, full file
-    "coin": AQUA,             # COIN, one network per image (Step 4)
-    "coinpp": "#6250d6",      # COIN++ (Step 5), violet  (latent 128 = main model)
+    "coin": AQUA,             # COIN, one network per image (Step 3)
+    "coinpp": "#6250d6",      # COIN++ (Step 4), violet  (latent 128 = main model)
     "coinpp_w256": "#008300", # COIN++ width 256, latent 128
     "coinpp_d256": "#e87ba4", # COIN++ latent 256, pink
     "coinpp_d512": "#eda100", # COIN++ latent 512, yellow

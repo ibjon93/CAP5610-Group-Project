@@ -1,8 +1,8 @@
-"""Step 5 - COIN++: shared meta-learned network + short per-image latent codes.
+"""Step 4 - COIN++: shared meta-learned network + short per-image latent codes.
 
 Two phases (run both by default):
   train : meta-learn the shared base network on PathMNIST training images (slow, once)
-  eval  : compress the same 180 test images as Step 4:
+  eval  : compress the same 180 test images as Step 3:
             fit latent (3 steps) -> quantise at several bit-widths -> entropy-code
           and compare with JPEG and COIN at the same rate.
 
@@ -10,7 +10,7 @@ Each bit-width gives one point on the COIN++ rate-distortion curve.
 A different --latent-dim gives a different model and a whole new curve.
 
 Folder layout (matches the naming used in the project):
-    results/step5_coinpp/<run name>/                e.g. w128_d256_15k_steps/
+    results/step4_coinpp/<run name>/                e.g. w128_d256_15k_steps/
         checkpoint.pt                               trained model (git-ignored)
         training_history.csv / training_curve.png
         <run name>_<n>/                             one evaluation, e.g. w128_d256_15k_steps_10/
@@ -24,11 +24,11 @@ Files in each evaluation folder:
     rd_psnr_all.png / rd_msssim_all.png    COIN++ vs JPEG vs COIN
     visual_examples.png         COIN++ vs JPEG at matched rate
 
-Run from the project root (Steps 3 and 4 first):
-    python step5_coinpp.py --quick --device cpu        # ~2-5 min smoke test
-    python step5_coinpp.py --device cpu                # real run (prints an ETA)
-    python step5_coinpp.py --device cpu --resume       # continue an interrupted run
-    python step5_coinpp.py --device cpu --phase eval --run-name w128_d256_15k_steps --test-steps 10
+Run from the project root (Steps 2 and 3 first):
+    python step4_coinpp.py --quick --device cpu        # ~2-5 min smoke test
+    python step4_coinpp.py --device cpu                # real run (prints an ETA)
+    python step4_coinpp.py --device cpu --resume       # continue an interrupted run
+    python step4_coinpp.py --device cpu --phase eval --run-name w128_d256_15k_steps --test-steps 10
                                        # re-evaluate an existing model with 10 fitting steps
 """
 import argparse
@@ -55,9 +55,9 @@ def parse_args():
     p.add_argument("--phase", choices=["all", "train", "eval"], default="all")
     p.add_argument("--device", default="auto", choices=["auto", "cpu", "mps", "cuda"])
     p.add_argument("--size", type=int, default=64)
-    # --- evaluation images (must match Steps 3-4)
-    p.add_argument("--per-class", type=int, default=50, help="Step 3 subset size per class")
-    p.add_argument("--images-per-class", type=int, default=20, help="as in Step 4")
+    # --- evaluation images (must match Steps 2-3)
+    p.add_argument("--per-class", type=int, default=50, help="Step 2 subset size per class")
+    p.add_argument("--images-per-class", type=int, default=20, help="as in Step 3")
     # --- model
     p.add_argument("--latent-dim", type=int, default=128, help="numbers stored per image")
     p.add_argument("--width", type=int, default=128, help="base network width")
@@ -76,7 +76,7 @@ def parse_args():
                    help="evaluate checkpoint_best.pt (highest validation PSNR) instead of "
                         "the final checkpoint; results go to <run>_<n>_best/")
     p.add_argument("--run-name", default=None,
-                   help="folder under results/step5_coinpp/ (default w<width>_d<latent>_<k>k_steps)")
+                   help="folder under results/step4_coinpp/ (default w<width>_d<latent>_<k>k_steps)")
     # --- quantisation / evaluation
     p.add_argument("--bits", type=int, nargs="+", default=[3, 4, 5, 6, 8])
     p.add_argument("--calib", type=int, default=1000,
@@ -180,7 +180,7 @@ def run_eval(args, model_dir, device):
     inner_steps = args.test_steps or cfg["inner_steps"]
     pixels = size * size
 
-    # ---- the same test images as Step 4
+    # ---- the same test images as Step 3
     all_imgs, all_labels, all_idx = eval_subset(size, args.per_class)
     sel = first_k_per_class(all_labels, args.images_per_class)
     images, labels, test_idx = all_imgs[sel], all_labels[sel], all_idx[sel]
@@ -342,11 +342,11 @@ def main():
     args = parse_args()
     apply_style()
     device = get_device(args.device)
-    # Run folder, e.g. results/step5_coinpp/w128_d128_15k_steps/
+    # Run folder, e.g. results/step4_coinpp/w128_d128_15k_steps/
     tag = args.run_name or f"w{args.width}_d{args.latent_dim}_{args.steps / 1000:g}k_steps"
     if args.quick and not args.run_name:
         tag += "_quick"
-    out = results_dir(f"step5_coinpp/{tag}")
+    out = results_dir(f"step4_coinpp/{tag}")
     print(f"Device: {device}. Results in {out}\n")
 
     if args.phase in ("all", "train"):
