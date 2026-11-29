@@ -1,6 +1,6 @@
 # Neural compression of histopathology images
 
-Group project: compress PathMNIST histopathology images with an implicit neural
+Group B project: compress PathMNIST histopathology images with an implicit neural
 representation (COIN / COIN++) and compare rate–distortion against JPEG.
 
 ## Setup
